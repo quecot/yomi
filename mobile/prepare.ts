@@ -20,6 +20,7 @@ await Bun.write(
   `// Generated from the Wrangler route by prepare.ts.\nexport const origin = ${JSON.stringify(origin)};\nexport const providerHeaders = { "User-Agent": "Yomi/1.0 (" + origin + ")" };\n`,
 );
 await mkdir("public", { recursive: true });
+await Bun.write("public/LICENSE.txt", Bun.file("../LICENSE"));
 if (!(await Bun.file("../dist/THIRD_PARTY_NOTICES.txt").exists()))
   await buildDesktop();
 const icon = Buffer.from(await Bun.file("icon.svg").text());

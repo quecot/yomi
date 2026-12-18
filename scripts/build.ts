@@ -30,6 +30,7 @@ export async function build(): Promise<void> {
     plugins: [embeddedDictionary],
   });
   if (!result.success) throw new AggregateError(result.logs, "Build failed");
+  const license = await readFile(join(root, "LICENSE"), "utf8");
   const licenses = [
     ["Kuromoji (Apache-2.0)", "kuromoji/LICENSE-2.0.txt"],
     ["IPADIC dictionary notice", "kuromoji/NOTICE.md"],
@@ -42,7 +43,7 @@ export async function build(): Promise<void> {
   await Bun.write(join(root, "dist/THIRD_PARTY_NOTICES.txt"), notice);
   // Include notices in the single-file installation as well as a readable companion file.
   const output = result.outputs[0]!;
-  await Bun.write(output.path, `/*! Spotify Furigana ${version}\n${notice.replaceAll("*/", "* /")}\n*/\n${await output.text()}`);
+  await Bun.write(output.path, `/*! Spotify Furigana ${version}\n${license}\n${notice.replaceAll("*/", "* /")}\n*/\n${await output.text()}`);
   console.log(`Built dist/spotify-furigana.js (${(Bun.file(output.path).size / 1024 / 1024).toFixed(1)} MiB, dictionary included)`);
 }
 

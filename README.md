@@ -22,4 +22,4 @@ When a verse moves from 春 (spring) to 夏 (summer), the scenery changes with i
 
 [![The train passes cherry blossoms, a summer lake, autumn leaves and snow.](docs/media/seasonal-train.webp)](docs/media/four-seasons.mp4)
 
-[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets)
+[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets) · [Source code under MIT](LICENSE)
