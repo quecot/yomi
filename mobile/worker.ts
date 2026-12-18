@@ -1,0 +1,1089 @@
+import { analyze } from "./references";
+import { validTrack, type RequestTrack } from "./alignment";
+import { originalText, plan, validTiming } from "./src/sync";
+import { parseLrc, type Timing } from "./src/timing";
+import { alternatives, lrclibLrc } from "./sources";
+import { playbackCommand } from "./commands";
+import { recordingTempo } from "./tempo";
+import { isSeason, songSeason } from "./src/song-season";
+import type { Season } from "./src/daylight";
+import { DurableObject } from "cloudflare:workers";
+import { origin, providerHeaders } from "./generated/site";
+const callback = origin + "/callback";
+type Secrets = Env & { PASSWORD: string };
+const bytes = (text: string) => new TextEncoder().encode(text);
+const base64 = (data: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(data)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+const random = () => base64(crypto.getRandomValues(new Uint8Array(32)).buffer);
+async function equal(a: string, b: string) {
+  const hash = (s: string) => crypto.subtle.digest("SHA-256", bytes(s));
+  return crypto.subtle.timingSafeEqual(await hash(a), await hash(b));
+}
+async function sign(secret: string, expires: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    bytes(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return base64(
+    await crypto.subtle.sign("HMAC", key, bytes("yomi-session:" + expires)),
+  );
+}
+async function sessionExpiry(req: Request, secret: string) {
+  const match = req.headers
+    .get("cookie")
+    ?.match(/(?:^|; *)__Host-yomi=(\d+)\.([\w-]+)(?:;|$)/);
+  return match &&
+    +match[1] > Date.now() &&
+    (await equal(match[2], await sign(secret, match[1])))
+    ? Number(match[1])
+    : 0;
+}
+function redirect(location: string, cookie?: string) {
+  const headers = new Headers({ location });
+  if (cookie !== undefined)
+    headers.set(
+      "Set-Cookie",
+      "__Host-yomi=" +
+        cookie +
+        "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=" +
+        (cookie ? 15552000 : 0),
+    );
+  return new Response(null, { status: 303, headers });
+}
+type Connection = {
+  controls?: boolean;
+  client: string;
+  access: string;
+  refresh: string;
+  expires: number;
+};
+type Pending = {
+  client: string;
+  verifier: string;
+  state: string;
+  expires: number;
+};
+type Playback = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  position: number;
+  playing: boolean;
+  image: string;
+  at: number;
+};
+type Result = {
+  controls?: boolean;
+  trackRevision?: number;
+  seasonOverride?: Season | null;
+  song?: Playback | null;
+  connected: boolean;
+  retry?: number;
+  error?: boolean;
+  serverTime?: number;
+  processing?: number;
+};
+type TimingUpdate = {
+  id: string;
+  target: string;
+  updated: number;
+  timing: Timing;
+};
+type Saved = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  synced?: string;
+  plain?: string;
+  source: string;
+  target?: string;
+};
+export class Player extends DurableObject<Secrets> {
+  constructor(ctx: DurableObjectState, env: Secrets) {
+    super(ctx, env);
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY, title TEXT, artist TEXT, source TEXT, target TEXT UNIQUE, body TEXT, updated INTEGER)",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS alignment(key TEXT PRIMARY KEY, job TEXT, result TEXT, expires INTEGER)",
+    );
+  }
+  // Keep the backlog on Cloudflare so closing the PWA does not cancel a job.
+  async alignment(key: string, track?: RequestTrack, measured?: Timing) {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    sql.exec("DELETE FROM alignment WHERE expires<=?", now);
+    const [existing] = sql
+      .exec(
+        "SELECT result,job IS NOT NULL AS pending FROM alignment WHERE key=?",
+        key,
+      )
+      .toArray();
+    if (existing?.result)
+      return { timing: JSON.parse(String(existing.result)) };
+    if (measured && track) {
+      // A private, verified measurement can fill an empty or unavailable slot.
+      sql.exec(
+        "INSERT OR REPLACE INTO alignment VALUES (?,NULL,?,?)",
+        key,
+        JSON.stringify(measured),
+        now + 365 * 86400000,
+      );
+      return { timing: measured };
+    }
+    if (existing) return existing.pending ? { pending: key } : {};
+    if (
+      !track ||
+      Number(
+        sql
+          .exec("SELECT count(*) AS n FROM alignment WHERE job IS NOT NULL")
+          .one().n,
+      ) >= 16
+    )
+      return {};
+    sql.exec(
+      "INSERT INTO alignment VALUES (?,?,NULL,?)",
+      key,
+      JSON.stringify(track),
+      now + 3600000,
+    );
+    if ((await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(Date.now() + 250);
+    return { pending: key };
+  }
+  private reserve(ms: number) {
+    const day = Math.floor(Date.now() / 86400000);
+    const usage = this.kv.get<{ day: number; ms: number }>("ai-budget");
+    const total = (usage?.day === day ? usage.ms : 0) + ms + 2000;
+    if (total > 60 * 60000) return false;
+    this.kv.put("ai-budget", { day, ms: total });
+    return true;
+  }
+  async alarm() {
+    const storage = this.ctx.storage,
+      sql = storage.sql;
+    sql.exec("DELETE FROM alignment WHERE expires<=?", Date.now());
+    const [job] = sql
+      .exec(
+        "SELECT key,job FROM alignment WHERE job IS NOT NULL ORDER BY rowid LIMIT 1",
+      )
+      .toArray();
+    if (!job) return;
+    const t: RequestTrack = JSON.parse(String(job.job));
+    let result: Timing | null = null;
+    try {
+      result = await analyze(t, this.env.AI, () => this.reserve(t.duration));
+    } catch {
+      // Failed analysis must never take down the library or player.
+    }
+    // Remove the temporary lyrics immediately, including on a failed match.
+    sql.exec(
+      "UPDATE alignment SET job=NULL,result=?,expires=? WHERE key=? AND job IS NOT NULL",
+      result ? JSON.stringify(result) : null,
+      Date.now() + (result ? 180 * 86400000 : 6 * 3600000),
+      job.key,
+    );
+    if (
+      sql
+        .exec("SELECT 1 FROM alignment WHERE job IS NOT NULL LIMIT 1")
+        .toArray().length
+    )
+      await storage.setAlarm(Date.now() + 250);
+  }
+  // A blank target is the library index. Other counters belong to Spotify IDs.
+  private revision(target = "") {
+    return this.kv.get<number>("revision:" + target) ?? 0;
+  }
+  private bump(target = "") {
+    const next = this.revision(target) + 1;
+    this.kv.put("revision:" + target, next);
+    return next;
+  }
+  library(since?: number) {
+    const version = this.revision();
+    if (since === version) return { version, entries: null };
+    const entries = this.ctx.storage.sql
+      .exec(
+        "SELECT id,title,artist,source,target FROM library ORDER BY updated DESC",
+      )
+      .toArray();
+    return since === undefined ? entries : { version, entries };
+  }
+  // The preference belongs to the recording, independently of lyric edits.
+  // Cache the current track so playback samples don't add a storage read.
+  private preference?: { target: string; season: Season | null };
+  private seasonFor(target: string) {
+    if (this.preference?.target !== target)
+      this.preference = {
+        target,
+        season: this.kv.get<Season>("season:" + target) ?? null,
+      };
+    return this.preference.season;
+  }
+  setSeason(target: string, season: Season | null) {
+    if (this.seasonFor(target) !== season) {
+      if (season === null) this.kv.delete("season:" + target);
+      else this.kv.put("season:" + target, season);
+      this.preference = { target, season };
+    }
+    return { season };
+  }
+  trackState(target: string) {
+    const instrumental = this.kv.get<boolean>("instrumental:" + target);
+    const saved = this.song("", target);
+    return {
+      trackRevision: this.revision(target),
+      seasonOverride: this.seasonFor(target),
+      instrumental,
+      saved: instrumental ? null : saved,
+      season:
+        instrumental && saved
+          ? songSeason("", originalText(saved, saved.source))
+          : undefined,
+    };
+  }
+  setInstrumental(target: string, instrumental: boolean) {
+    // Explicit false overrides a false positive on subsequent plays too.
+    return this.ctx.storage.transactionSync(() => {
+      const key = "instrumental:" + target;
+      if (this.kv.get<boolean>(key) === instrumental)
+        return { instrumental, trackRevision: this.revision(target) };
+      this.kv.put(key, instrumental);
+      return { instrumental, trackRevision: this.bump(target) };
+    });
+  }
+  song(
+    id: string,
+    target: string,
+  ): (Saved & { updated: number; timing?: Timing }) | null {
+    const rows = id
+      ? this.ctx.storage.sql.exec(
+          "SELECT body,target,updated FROM library WHERE id=?",
+          id,
+        )
+      : this.ctx.storage.sql.exec(
+          "SELECT body,target,updated FROM library WHERE target=?",
+          target,
+        );
+    const [r] = rows.toArray();
+    if (!r) return null;
+    const item: Saved = JSON.parse(String(r.body));
+    return {
+      ...item,
+      target: r.target ? String(r.target) : undefined,
+      updated: Number(r.updated),
+      timing: r.target ? this.kv.get<Timing>("timing:" + item.id) : undefined,
+    };
+  }
+  // Bind timing data to the exact saved revision, separately from the original text.
+  setTiming({ id, target, updated, timing }: TimingUpdate) {
+    const item = this.song(id, target);
+    if (
+      !item ||
+      item.updated !== updated ||
+      item.target !== target ||
+      item.timing ||
+      item.source === "Texto libre"
+    )
+      return false;
+    const raw = originalText(item, item.source);
+    if (
+      parseLrc(raw).length ||
+      !validTiming(
+        timing,
+        plan(raw, item.duration, "", item).rows.length,
+        item.duration,
+      )
+    )
+      return false;
+    const { duration, starts, rests, words, reprises } = timing;
+    this.ctx.storage.transactionSync(() => {
+      this.kv.put("timing:" + item.id, {
+        duration,
+        starts,
+        rests,
+        words,
+        reprises,
+      });
+      this.bump(target);
+    });
+    return true;
+  }
+  save(item: Saved) {
+    const id = item.id || crypto.randomUUID();
+    const previous = item.id ? this.song(item.id, "") : null;
+    const keepTiming =
+      previous?.timing &&
+      previous.target === item.target &&
+      previous.duration === item.duration &&
+      item.source !== "Texto libre" &&
+      originalText(item, item.source) ===
+        originalText(previous, previous.source);
+    const updated = Date.now();
+    const trackRevision = this.ctx.storage.transactionSync(() => {
+      if (!keepTiming) this.kv.delete("timing:" + id);
+      if (item.target) {
+        this.kv.delete("instrumental:" + item.target);
+        this.ctx.storage.sql.exec(
+          "UPDATE library SET target=NULL WHERE target=? AND id<>?",
+          item.target,
+          id,
+        );
+      }
+      this.ctx.storage.sql.exec(
+        "INSERT OR REPLACE INTO library(id,title,artist,source,target,body,updated) VALUES (?,?,?,?,?,?,?)",
+        id,
+        item.title,
+        item.artist,
+        item.source,
+        item.target || null,
+        JSON.stringify({ ...item, id }),
+        updated,
+      );
+      this.bump();
+      if (previous?.target && previous.target !== item.target)
+        this.bump(previous.target);
+      return item.target ? this.bump(item.target) : undefined;
+    });
+    return {
+      id,
+      updated,
+      timing: keepTiming ? previous?.timing : undefined,
+      trackRevision,
+    };
+  }
+  remove(id: string) {
+    this.ctx.storage.transactionSync(() => {
+      const [row] = this.ctx.storage.sql
+        .exec("DELETE FROM library WHERE id=? RETURNING target", id)
+        .toArray();
+      if (!row) return;
+      this.kv.delete("timing:" + id);
+      this.bump();
+      if (row.target) this.bump(String(row.target));
+    });
+    return true;
+  }
+  private pending?: Promise<Result>;
+  private recent?: Result;
+  private last = 0;
+  private backoff = 0;
+  private generation = 0;
+  private commandVersion = 0;
+  private expected?: { song: Playback; action: string; until: number };
+  private advancingUntil = 0;
+  private advancingFrom = "";
+  private sampleInterval = 900;
+  private slowUntil = 0;
+  private cooldown(response: Response) {
+    const seconds = Number(response.headers.get("retry-after")) || 30;
+    this.backoff = Date.now() + Math.max(1, seconds) * 1000;
+    this.slowUntil = this.backoff + 600_000;
+    this.sampleInterval = Math.min(8000, this.sampleInterval * 2);
+  }
+  // The Worker verifies the cookie and Origin before upgrading the connection.
+  fetch(request: Request) {
+    const expires = Number(request.headers.get("X-Yomi-Expires"));
+    if (
+      !(expires > Date.now()) ||
+      request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+    )
+      return new Response(null, { status: 403 });
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(expires);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  private live(ws: WebSocket) {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    if (ws.deserializeAttachment() > Date.now()) return true;
+    ws.close(1008, "Session expired");
+    return false;
+  }
+  private notify(event: object, except?: WebSocket) {
+    const message = JSON.stringify(event);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
+      try {
+        if (this.live(ws)) ws.send(message);
+      } catch {
+        /* A phone can disconnect during a broadcast. */
+      }
+    }
+  }
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (!this.live(ws)) return;
+    if (typeof message !== "string" || message.length > 512) {
+      ws.close(1008, "Invalid playback request");
+      return;
+    }
+    let packet: { seq: string; id: string; action?: string; position?: number };
+    try {
+      packet = JSON.parse(message);
+    } catch {
+      ws.close(1008, "Invalid message");
+      return;
+    }
+    if (
+      typeof packet?.seq !== "string" ||
+      !/^\d{1,12}$/.test(packet.seq) ||
+      typeof packet.id !== "string" ||
+      !/^(?:[a-zA-Z0-9]{22})?$/.test(packet.id)
+    ) {
+      ws.close(1008, "Invalid request");
+      return;
+    }
+    const { seq, id: track, action, position } = packet;
+    if (action !== undefined) {
+      const valid =
+        track &&
+        typeof action === "string" &&
+        playbackCommand(action, position ?? NaN, Infinity);
+      const status = valid
+        ? await this.command(action, position ?? NaN, track).catch(() => 502)
+        : 400;
+      if (this.live(ws)) ws.send(JSON.stringify({ seq, status }));
+      return;
+    }
+    try {
+      const data = await this.snapshot(ws);
+      if (!this.live(ws)) return;
+      const state =
+        data.song && data.song.id !== track
+          ? this.trackState(data.song.id)
+          : undefined;
+      ws.send(JSON.stringify({ seq, data, state }));
+    } catch {
+      if (this.live(ws))
+        ws.send(
+          JSON.stringify({
+            seq,
+            data: { connected: true, error: true, retry: 5000 },
+          }),
+        );
+    }
+  }
+  webSocketClose(ws: WebSocket) {
+    if (ws.readyState === WebSocket.OPEN) ws.close(1000);
+  }
+  private get kv() {
+    return this.ctx.storage.kv;
+  }
+  async start(client: string) {
+    const verifier = random(),
+      state = random();
+    const challenge = base64(
+      await crypto.subtle.digest("SHA-256", bytes(verifier)),
+    );
+    this.kv.put("oauth", {
+      client,
+      verifier,
+      state,
+      expires: Date.now() + 600000,
+    });
+    return (
+      "https://accounts.spotify.com/authorize?" +
+      new URLSearchParams({
+        client_id: client,
+        response_type: "code",
+        redirect_uri: callback,
+        state,
+        scope: "user-read-currently-playing user-modify-playback-state",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+      })
+    );
+  }
+  private async token(fields: Record<string, string>) {
+    return fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      body: new URLSearchParams(fields),
+      signal: AbortSignal.timeout(8000),
+    });
+  }
+  async finish(state: string, code: string) {
+    const p = this.kv.get<Pending>("oauth");
+    if (!p || p.expires < Date.now() || !state || p.state !== state)
+      return false;
+    this.kv.delete("oauth");
+    if (!code) return false;
+    const gen = this.generation;
+    const response = await this.token({
+      grant_type: "authorization_code",
+      code,
+      client_id: p.client,
+      code_verifier: p.verifier,
+      redirect_uri: callback,
+    });
+    if (!response.ok) return false;
+    const t = await response.json<any>();
+    if (!t.refresh_token || !t.access_token || gen !== this.generation)
+      return false;
+    this.reset();
+    this.kv.put("connection", {
+      client: p.client,
+      access: t.access_token,
+      controls: String(t.scope || "")
+        .split(" ")
+        .includes("user-modify-playback-state"),
+      refresh: t.refresh_token,
+      expires: Date.now() + 1000 * t.expires_in,
+    });
+    return true;
+  }
+  private reset() {
+    this.generation++;
+    this.recent = undefined;
+    this.pending = undefined;
+    this.expected = undefined;
+    this.advancingUntil = 0;
+    this.backoff = 0;
+    this.kv.delete("connection");
+    this.kv.delete("oauth");
+  }
+  disconnect() {
+    this.reset();
+    return true;
+  }
+  reconnect() {
+    const c = this.kv.get<Connection>("connection");
+    return c ? this.start(c.client) : null;
+  }
+  private controlling = false;
+  async command(action: string, position: number, id: string) {
+    if (this.controlling) return 409;
+    this.controlling = true;
+    let announced = false;
+    let accepted = false;
+    try {
+      const c = this.kv.get<Connection>("connection");
+      if (!c?.controls) return 401;
+      if (this.backoff > Date.now()) return 429;
+      // Reuse a fresh, verified track. Never send a seek for a stale track or token.
+      const result =
+        this.recent?.song &&
+        Date.now() - this.last < 1250 &&
+        c.expires > Date.now() + 30000
+          ? this.recent
+          : await this.now();
+      if (this.backoff > Date.now()) return 429;
+      if (!result.song || result.song.id !== id) return 409;
+      const cmd = playbackCommand(action, position, result.song.duration);
+      if (!cmd) return 400;
+      const current = this.kv.get<Connection>("connection");
+      if (!current?.controls) return 401;
+      const gen = this.generation;
+      announced = true;
+      this.notify({
+        type: "preview",
+        id,
+        action,
+        position: action === "seek" ? position : undefined,
+      });
+      const r = await fetch(
+        "https://api.spotify.com/v1/me/player/" + cmd.path,
+        {
+          method: cmd.method,
+          headers: { authorization: "Bearer " + current.access },
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+      if (gen !== this.generation) return 409;
+      if (r.status === 429) this.cooldown(r);
+      if (r.status === 401)
+        this.kv.put("connection", { ...current, expires: 0 });
+      if (r.ok) {
+        accepted = true;
+        const at = Date.now();
+        if (action === "next" || action === "previous") {
+          this.advancingFrom = id;
+          this.advancingUntil = at + 1600;
+          this.expected = undefined;
+          this.recent = undefined;
+        } else {
+          const prior = result.song;
+          const song = {
+            ...prior,
+            at,
+            position:
+              action === "seek"
+                ? Math.floor(position)
+                : Math.min(
+                    prior.duration,
+                    prior.position + (prior.playing ? at - prior.at : 0),
+                  ),
+            playing: action === "play" || (action !== "pause" && prior.playing),
+          };
+          this.expected = { song, action, until: at + 1250 };
+          this.recent = { connected: true, song };
+          this.last = at;
+        }
+      }
+      return r.status;
+    } finally {
+      this.controlling = false;
+      if (announced) {
+        // A read started before this command cannot repopulate the cache.
+        this.commandVersion++;
+        this.pending = undefined;
+        if (!accepted) {
+          this.expected = undefined;
+          this.recent = undefined;
+        }
+        this.notify({ type: "settled", id, action, accepted });
+      }
+    }
+  }
+  now() {
+    return this.snapshot();
+  }
+  private async snapshot(
+    requester?: WebSocket,
+  ): Promise<Result & { nextRead?: number }> {
+    const received = Date.now();
+    if (this.backoff > Date.now())
+      return { connected: true, retry: this.backoff - Date.now(), error: true };
+    const gen = this.generation;
+    if (received >= this.slowUntil) this.sampleInterval = 900;
+    let publish = false,
+      newTrack = false;
+    const ttl =
+      this.sampleInterval > 900
+        ? this.sampleInterval
+        : this.advancingUntil > received
+          ? 320
+          : this.expected
+            ? 400
+            : 850;
+    if (!this.recent || Date.now() - this.last >= ttl) {
+      const version = this.commandVersion;
+      const task = (this.pending ??= this.read(gen));
+      try {
+        const result = await task;
+        if (gen !== this.generation) return { connected: false };
+        if (version !== this.commandVersion) return this.snapshot(requester);
+        if (this.pending === task) {
+          const before = this.recent?.song;
+          const next = result.song;
+          const expected = this.expected;
+          if (
+            expected &&
+            next?.id === expected.song.id &&
+            Date.now() < expected.until &&
+            (expected.action === "seek"
+              ? Math.abs(
+                  next.position -
+                    expected.song.position -
+                    (expected.song.playing ? next.at - expected.song.at : 0),
+                ) > 1300
+              : next.playing !== expected.song.playing)
+          ) {
+            // Spotify can echo the old position briefly after a successful command.
+            result.song = expected.song;
+          } else this.expected = undefined;
+          this.recent = result;
+          this.last = Date.now();
+          newTrack = before?.id !== result.song?.id;
+          if (this.advancingUntil && next && next.id !== this.advancingFrom)
+            this.advancingUntil = 0;
+          publish = !!requester && !this.controlling && !result.error;
+        }
+      } finally {
+        if (this.pending === task) this.pending = undefined;
+      }
+    }
+    if (!this.recent) return { connected: true, error: true, retry: 1000 };
+    const interval =
+      this.advancingUntil > Date.now()
+        ? 380
+        : this.expected
+          ? 510
+          : this.recent.song?.playing
+            ? 900
+            : this.recent.song
+              ? 1250
+              : 2500;
+    const data = {
+      ...this.recent,
+      nextRead: Math.max(
+        350,
+        Math.max(
+          interval,
+          this.sampleInterval > 900 ? this.sampleInterval : 0,
+        ) -
+          (Date.now() - this.last),
+      ),
+      // Spotify playback is cached briefly, but lyric writes must be visible immediately.
+      trackRevision: this.recent.song
+        ? this.revision(this.recent.song.id)
+        : undefined,
+      seasonOverride: this.recent.song
+        ? this.seasonFor(this.recent.song.id)
+        : undefined,
+      controls: !!this.kv.get<Connection>("connection")?.controls,
+      serverTime: Date.now(),
+      processing: Date.now() - received,
+    };
+    // The first visible device to sample Spotify feeds every other device.
+    // No timer or upstream request survives the last foreground client.
+    if (publish && this.ctx.getWebSockets().length > 1) {
+      const state =
+        newTrack && data.song ? this.trackState(data.song.id) : undefined;
+      this.notify({ type: "sample", data, state }, requester);
+    }
+    return data;
+  }
+  private async read(gen: number): Promise<Result> {
+    const c = this.kv.get<Connection>("connection");
+    if (!c) return { connected: false };
+    if (c.expires < Date.now() + 30000) {
+      const response = await this.token({
+        grant_type: "refresh_token",
+        refresh_token: c.refresh,
+        client_id: c.client,
+      });
+      const t = await response.json<any>();
+      if (gen !== this.generation) return { connected: false };
+      if (!response.ok) {
+        if (t.error === "invalid_grant") {
+          this.reset();
+          return { connected: false };
+        }
+        return { connected: true, error: true, retry: 10000 };
+      }
+      c.access = t.access_token;
+      c.refresh = t.refresh_token || c.refresh;
+      c.expires = Date.now() + 1000 * t.expires_in;
+      this.kv.put("connection", c);
+    }
+    const start = Date.now();
+    const r = await fetch(
+      "https://api.spotify.com/v1/me/player/currently-playing",
+      {
+        headers: { authorization: "Bearer " + c.access },
+        signal: AbortSignal.timeout(5500),
+      },
+    );
+    const at = (start + Date.now()) / 2;
+    if (gen !== this.generation) return { connected: false };
+    if (r.status === 204) return { connected: true, song: null };
+    if (!r.ok) {
+      if (r.status === 401) {
+        c.expires = 0;
+        this.kv.put("connection", c);
+      }
+      if (r.status === 429) this.cooldown(r);
+      else this.backoff = Date.now() + 5000;
+      const retry = this.backoff - Date.now();
+      return { connected: true, error: true, retry };
+    }
+    const p = await r.json<any>(),
+      item = p.item;
+    if (!item?.id || p.currently_playing_type !== "track")
+      return { connected: true, song: null };
+    return {
+      connected: true,
+      song: {
+        id: item.id,
+        title: item.name,
+        artist: item.artists[0]?.name || "",
+        album: item.album?.name || "",
+        duration: item.duration_ms,
+        position: p.progress_ms ?? 0,
+        playing: p.is_playing,
+        image:
+          item.album?.images?.[1]?.url || item.album?.images?.[0]?.url || "",
+        at,
+      },
+    };
+  }
+}
+async function lyrics(req: Request) {
+  const body = await req.json<{
+    q?: string;
+    title?: string;
+    artist?: string;
+    includeInstrumentals?: boolean;
+  }>();
+  const params = new URLSearchParams();
+  if (body.q) params.set("q", String(body.q).slice(0, 180));
+  else {
+    if (!body.title || !body.artist) return new Response(null, { status: 400 });
+    params.set("track_name", String(body.title).slice(0, 180));
+    params.set("artist_name", String(body.artist).slice(0, 180));
+  }
+  const r = await fetch("https://lrclib.net/api/search?" + params, {
+    headers: providerHeaders,
+    signal: AbortSignal.timeout(4200),
+  });
+  if (!r.ok)
+    return new Response(null, { status: r.status === 429 ? 429 : 502 });
+  const results = await r.json<any[]>();
+  return Response.json(
+    results
+      .filter((x) =>
+        x.instrumental === true
+          ? body.includeInstrumentals === true
+          : x.syncedLyrics?.trim() || x.plainLyrics?.trim(),
+      )
+      .slice(0, 20)
+      .map((x) => ({
+        id: x.id,
+        title: x.trackName,
+        artist: x.artistName,
+        album: x.albumName,
+        duration: x.duration * 1000,
+        instrumental: x.instrumental === true,
+        synced: lrclibLrc(x.syncedLyrics),
+        plain: x.plainLyrics,
+      })),
+  );
+}
+async function route(req: Request, env: Secrets): Promise<Response> {
+  const url = new URL(req.url),
+    path = url.pathname,
+    post = req.method === "POST";
+  const player = env.PLAYER.getByName("owner");
+  if (!env.PASSWORD || env.PASSWORD.length < 16)
+    return new Response(null, { status: 503 });
+  if (!post && req.method !== "GET" && req.method !== "HEAD")
+    return new Response(null, { status: 405 });
+  if (post && req.headers.get("origin") !== origin)
+    return new Response(null, { status: 403 });
+  if (
+    post &&
+    Number(
+      req.headers.get("content-length") ??
+        (path === "/logout" || path === "/api/disconnect" ? 0 : Infinity),
+    ) >
+      (path === "/api/save"
+        ? 180000
+        : path === "/api/align"
+          ? 100000
+          : path === "/api/timing"
+            ? 32000
+            : 2048)
+  )
+    return new Response(null, { status: 413 });
+  if (path === "/login" && post) {
+    const pass = String((await req.formData()).get("password") || "");
+    if (!(await equal(pass, env.PASSWORD))) return redirect("/#clave");
+    const exp = String(Date.now() + 15552000000);
+    return redirect("/", exp + "." + (await sign(env.PASSWORD, exp)));
+  }
+  if (path === "/logout" && post) return redirect("/", "");
+  if (path === "/callback" && !post) {
+    const ok = await player.finish(
+      url.searchParams.get("state") || "",
+      url.searchParams.get("code") || "",
+    );
+    return redirect(ok ? "/?spotify=ok" : "/?error=spotify");
+  }
+  const asset = (name: string) =>
+    env.ASSETS.fetch(new Request(origin + name, { method: req.method }));
+  if (
+    !post &&
+    [
+      "/manifest.webmanifest",
+      "/style.css",
+      "/icon-180.png",
+      "/icon-192.png",
+      "/icon-512.png",
+      "/sw.js",
+    ].includes(path)
+  )
+    return asset(path);
+  const expires = await sessionExpiry(req, env.PASSWORD);
+  if (!expires) {
+    if (path === "/" && !post) return asset("/login.html");
+    return new Response(null, { status: 401 });
+  }
+  if (path === "/api/live" && !post) {
+    if (
+      req.headers.get("Origin") !== origin ||
+      req.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+    )
+      return new Response(null, { status: 403 });
+    return player.fetch(origin + path, {
+      headers: { Upgrade: "websocket", "X-Yomi-Expires": String(expires) },
+    });
+  }
+  if (path === "/api/connect" && post) {
+    const client = String((await req.formData()).get("client") || "").trim();
+    return /^[a-f0-9]{32}$/i.test(client)
+      ? redirect(await player.start(client))
+      : redirect("/?error=client");
+  }
+  if (path === "/api/disconnect" && post) {
+    await player.disconnect();
+    return redirect("/");
+  }
+  if (path === "/api/authorize" && post)
+    return redirect((await player.reconnect()) || "/?error=client");
+  if (path === "/api/control" && post) {
+    const { action, position, id } = await req.json<{
+      action: string;
+      position: number;
+      id: string;
+    }>();
+    return Response.json({
+      status: await player.command(action, position, id),
+    });
+  }
+  if (path === "/api/alternatives" && post) return alternatives(req);
+  if (path === "/api/tempo" && post) {
+    const { id } = await req.json<{ id?: string }>();
+    if (typeof id !== "string" || !/^[a-zA-Z0-9]{22}$/.test(id))
+      return new Response(null, { status: 400 });
+    return Response.json({ bpm: await recordingTempo(id) });
+  }
+  if (path === "/api/now" && !post) return Response.json(await player.now());
+  if (path === "/api/library" && !post) {
+    const since = url.searchParams.get("since");
+    return Response.json(
+      await player.library(since === null ? undefined : Number(since)),
+    );
+  }
+  if (path === "/api/season" && post) {
+    const body = await req
+      .json<{ target?: unknown; season?: unknown }>()
+      .catch(() => null);
+    if (
+      typeof body?.target !== "string" ||
+      !/^[a-zA-Z0-9]{22}$/.test(body.target) ||
+      (body.season !== null && !isSeason(body.season))
+    )
+      return new Response(null, { status: 400 });
+    return Response.json(await player.setSeason(body.target, body.season));
+  }
+  if (path === "/api/instrumental" && post) {
+    const { target, instrumental } = await req.json<{
+      target: string;
+      instrumental: boolean;
+    }>();
+    if (
+      typeof target !== "string" ||
+      !/^[a-zA-Z0-9]{22}$/.test(target) ||
+      typeof instrumental !== "boolean"
+    )
+      return new Response(null, { status: 400 });
+    return Response.json(await player.setInstrumental(target, instrumental));
+  }
+  if (path === "/api/song" && post) {
+    const { id, target, withStatus } = await req.json<{
+      id?: string;
+      target?: string;
+      withStatus?: boolean;
+    }>();
+    if (withStatus && target && /^[a-zA-Z0-9]{22}$/.test(target))
+      return Response.json(await player.trackState(target));
+    return Response.json(
+      await player.song(String(id || ""), String(target || "")),
+    );
+  }
+  if (path === "/api/align" && post) {
+    const { track, key, measured } = await req.json<{
+      track?: RequestTrack;
+      key?: string;
+      measured?: Timing;
+    }>();
+    if (typeof key === "string" && /^[\w-]{43}$/.test(key))
+      return Response.json(await player.alignment(key));
+    if (
+      !track ||
+      !validTrack(track) ||
+      (measured && !validTiming(measured, track.lines.length, track.duration))
+    )
+      return new Response(null, { status: 400 });
+    const hash = base64(
+      await crypto.subtle.digest(
+        "SHA-256",
+        bytes(JSON.stringify([track.target, track.duration, track.lines])),
+      ),
+    );
+    return Response.json(await player.alignment(hash, track, measured));
+  }
+  if (path === "/api/timing" && post) {
+    const update = await req.json<TimingUpdate>();
+    if (
+      !update ||
+      !/^[a-f0-9-]{36}$/.test(update.id) ||
+      !/^[a-zA-Z0-9]{22}$/.test(update.target) ||
+      !Number.isSafeInteger(update.updated)
+    )
+      return new Response(null, { status: 400 });
+    const saved = await player.setTiming(update);
+    return Response.json({ saved }, { status: saved ? 200 : 409 });
+  }
+  if (path === "/api/remove" && post) {
+    const { id } = await req.json<{ id: string }>();
+    return Response.json(await player.remove(String(id)));
+  }
+  if (path === "/api/save" && post) {
+    const x = await req.json<Saved>();
+    const trim = (s: unknown) =>
+      typeof s === "string" ? s.trim().slice(0, 240) : "";
+    const item = {
+      id: trim(x.id),
+      title: trim(x.title),
+      artist: trim(x.artist),
+      album: trim(x.album),
+      source: trim(x.source),
+      duration: Number(x.duration) || 0,
+      target: trim(x.target),
+      synced: typeof x.synced === "string" ? x.synced : "",
+      plain: typeof x.plain === "string" ? x.plain : "",
+    };
+    if (
+      !item.title ||
+      (!item.synced && !item.plain) ||
+      (item.id && !/^[a-f0-9-]{36}$/.test(item.id)) ||
+      (item.target && !/^[a-zA-Z0-9]{22}$/.test(item.target))
+    )
+      return new Response(null, { status: 400 });
+    return Response.json(await player.save(item));
+  }
+  if (path === "/api/lyrics" && post) return lyrics(req);
+  if (!post) return asset(path === "/" ? "/index.html" : url.pathname);
+  return new Response(null, { status: 404 });
+}
+export default {
+  async fetch(req: Request, env: Secrets) {
+    let r: Response;
+    try {
+      r = await route(req, env);
+    } catch {
+      r = new Response(null, { status: 502 });
+    }
+    if (r.webSocket) return r;
+    const h = new Headers(r.headers);
+    h.set(
+      "Cache-Control",
+      r.ok &&
+        (/^\/kana-[\w-]+\.js$/.test(new URL(req.url).pathname) ||
+          /^\/(app\.js|style\.css)\?v=[a-f0-9]{16}$/.test(
+            new URL(req.url).pathname + new URL(req.url).search,
+          ))
+        ? "private,max-age=31536000,immutable"
+        : "private,no-store",
+    );
+    h.set("Referrer-Policy", "same-origin");
+    h.set("X-Robots-Tag", "noindex, nofollow");
+    h.set("X-Content-Type-Options", "nosniff");
+    h.set(
+      "Content-Security-Policy",
+      `default-src 'self'; connect-src 'self' ${origin.replace("https:", "wss:")}; img-src 'self' https://i.scdn.co; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.spotify.com`,
+    );
+    return new Response(r.body, { headers: h, status: r.status });
+  },
+};

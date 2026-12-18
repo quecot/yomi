@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.astro/
+dist/
+public/
+.env*
+.dev.vars*
+worker-configuration.d.ts
+wrangler.jsonc
+generated/

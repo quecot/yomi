@@ -1,0 +1,39 @@
+---
+import { readFile } from "node:fs/promises"
+const {version}=JSON.parse(await readFile("public/version.json","utf8"))
+const {login=false}=Astro.props
+---
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Yomi · Letras</title>
+<meta name="theme-color" content="#111315"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="Yomi"/>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="/icon-180.png"/>
+<link rel="icon" href="/icon-192.png"/>
+<link rel="stylesheet" href={"/style.css?v="+version}/>
+</head>
+<body>
+<main>
+<header>
+<div id="brand" class="brand"><img width="32" height="32" src="/icon-192.png" alt=""/>Yomi</div>
+<slot name="song"/>
+{!login&&<nav aria-label="Herramientas">
+<button id="tools-toggle" aria-label="Mostrar herramientas" aria-controls="tools" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+<div id="tools" hidden>
+<button id="library" aria-label="Biblioteca"><svg viewBox="0 0 24 24"><path d="M4 4v16M9 4v16m5-15 6 14"/></svg></button>
+<button id="magnify" aria-label="Buscar letra"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+<button id="bookmark" hidden aria-label="Guardar letra"><svg viewBox="0 0 24 24"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg></button>
+<button id="ruby" aria-label="Furigana" aria-pressed="true" lang="ja">あ</button>
+<button id="settings" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M3 7h9m5 0h4M3 17h4m5 0h9"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg></button>
+</div>
+</nav>}
+</header>
+<slot/>
+</main>
+</body>
+</html>

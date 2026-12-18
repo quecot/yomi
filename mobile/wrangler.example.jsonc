@@ -1,0 +1,29 @@
+{
+  "name": "yomi-player",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-13",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "yomi.example.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+  },
+  "ai": { "binding": "AI" },
+  "durable_objects": {
+    // Keep the player's RPC methods in step with the HTTP routes on deploy.
+    "code_update_strategy": { "mode": "immediate" },
+    "bindings": [{ "name": "PLAYER", "class_name": "Player" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player"] }],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 0.05,
+    },
+  },
+}

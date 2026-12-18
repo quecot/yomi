@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.DS_Store
+.env
+.env.*
+.dev.vars*
+.wrangler/
+*.pem
+*.p8
+*.key
+*.p12
+*.mobileprovision
+*.log
+releases/

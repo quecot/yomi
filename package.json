@@ -1,0 +1,29 @@
+{
+  "name": "spotify-furigana",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "test": "bun test ./tests",
+    "typecheck": "tsc --noEmit",
+    "install:spotify": "bun scripts/install.ts",
+    "remove:spotify": "bun scripts/install.ts --remove",
+    "verify:bundle": "bun scripts/verify-bundle.ts",
+    "release:check": "bun run typecheck && bun run test && bun run build && bun run verify:bundle && cd mobile && bun run release:check",
+    "release:pack": "bun run build && bun run verify:bundle && bun scripts/package.ts"
+  },
+  "dependencies": {
+    "kuromoji": "0.1.2",
+    "fflate": "0.8.2"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "19.2.0",
+    "@types/react-dom": "19.2.0",
+    "happy-dom": "latest",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "typescript": "latest"
+  }
+}

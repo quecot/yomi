@@ -1,0 +1,132 @@
+---
+import Layout from "../Layout.astro"
+import { readFile } from "node:fs/promises"
+const {version}=JSON.parse(await readFile("public/version.json","utf8"))
+import Sleeve from "../Sleeve.astro"
+import { origin } from "../../generated/site"
+---
+<Layout>
+<div slot="song" id="song" class="song" hidden>
+  <a id="spotify" rel="noreferrer" target="_blank" aria-label="Abrir en Spotify" aria-describedby="title artist" hidden>
+    <img id="art" width="44" height="44" alt=""/>
+  </a>
+  <div><h1 id="title"></h1><p id="artist"></p></div>
+</div>
+<section id="welcome" class="intro">
+<Sleeve spinning/>
+<div id="initial" role="status">Conectando…</div>
+<div id="start" hidden>
+<button id="link" class="primary">Conectar Spotify</button>
+
+</div>
+<div id="idle" hidden>
+<h1>Pon una canción para ver la letra</h1>
+<a class="primary" href="spotify:home">
+  <!-- Spotify mark via Simple Icons -->
+  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
+  Abrir Spotify
+</a>
+</div>
+</section>
+<section id="player" aria-labelledby="title" hidden>
+<div id="scroll" tabindex="0" role="region" aria-label="Letra"><div id="lines"></div></div>
+<footer>
+<button id="controls-toggle" type="button" aria-expanded="true" aria-controls="playback" aria-label="Ocultar controles de reproducción">
+  <svg aria-hidden="true" viewBox="0 0 32 12"><path d="M3 3 16 9 29 3"/></svg>
+</button>
+<div id="playback">
+<div class="progress" id="progress">
+  <span id="bar"></span>
+  <input type="range" min="0" max="0" value="0" step="1" aria-label="Posición de reproducción" />
+  <span id="scrub-time" aria-hidden="true"></span>
+</div>
+<div class="controls"><time id="elapsed"></time><button id="follow" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 19h16M3 12h9m-4-4 4 4-4 4m9-4h4"/></svg>Volver al verso</button><button id="source"></button><time id="duration"></time></div>
+<div id="transport">
+<button id="previous" aria-label="Canción anterior"><svg viewBox="0 0 24 24"><path d="M4 4h3v16H4zm16 0v16L8 12z"/></svg></button>
+<button id="play" aria-label="Reproducir"><svg viewBox="0 0 24 24"><path d="M6 3v18l15-9z"/></svg></button>
+<button id="skip" aria-label="Canción siguiente"><svg viewBox="0 0 24 24"><path d="M17 4h3v16h-3zM4 4v16l12-8z"/></svg></button>
+</div>
+<button class="wide" id="listen" hidden>Volver a Spotify</button>
+</div>
+</footer>
+</section>
+<div id="updates" hidden role="status">Nueva versión <button id="reload">Actualizar</button><button id="later" aria-label="Más tarde">×</button></div>
+<div id="notice" role="status" hidden></div>
+<dialog id="sheet" aria-labelledby="sheet-title">
+<div id="handle">
+<div id="grip"></div>
+<div class="sheet-nav"><button id="up" aria-label="Atrás" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+<h2 id="sheet-title" tabindex="-1"></h2>
+<button id="close" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+</div></div>
+<div id="panels">
+<section id="permission" hidden><h2>Controlar Spotify</h2><p>Autoriza a Yomi para pausar, cambiar de canción y saltar a un verso. Spotify requiere Premium para usar estos controles.</p><form method="post" action="/api/authorize"><button class="primary">Autorizar en Spotify</button></form></section>
+<section id="setup" hidden>
+<h2>Conectar Spotify</h2>
+<p>Añade esta dirección en <a href="https://developer.spotify.com/dashboard" rel="noreferrer" target="_blank">Spotify Developers</a> como Redirect URI.</p>
+<button id="copy">{origin}/callback</button>
+<form action="/api/connect" method="post">
+<label for="client">Client ID</label>
+<input name="client" id="client" required autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[a-fA-F0-9]{32}" maxlength="32"/>
+<button class="primary">Continuar con Spotify</button>
+</form></section>
+<section id="prefs" hidden><h2>Ajustes</h2><button class="row" id="resync">Sincronizar letra</button>
+<button class="row" id="mark-instrumental" hidden>Marcar como «Sin letra»</button>
+<label class="row toggle" id="season-setting" hidden>
+  <span>Estación<small id="season-note">Solo para esta canción</small></span>
+  <select id="season" aria-label="Estación de la canción" aria-describedby="season-note">
+    <option value="">Automática</option>
+    <option value="spring">Primavera</option>
+    <option value="summer">Verano</option>
+    <option value="autumn">Otoño</option>
+    <option value="winter">Invierno</option>
+  </select>
+  <svg aria-hidden="true" viewBox="0 0 12 18"><path d="m2 6 4-4 4 4m-8 6 4 4 4-4" /></svg>
+</label>
+<div id="timing"><label>Adelanto de la letra</label>
+<div class="tune"><button id="minus">−0,1 s</button><button id="offset" aria-label="Restablecer ajuste"></button><button id="plus">+0,1 s</button></div></div>
+<label class="row toggle" id="katakana-setting"><span>Katakana para otros idiomas<small>Castellano, catalán e inglés</small></span><input id="katakana" type="checkbox" role="switch" /></label>
+<button class="row" id="authorize">Autorizar controles de Spotify</button><button class="row" id="edit">Corregir furigana</button>
+<button class="row" id="back">Volver a Spotify</button>
+<button class="row" id="connect">Conectar Spotify</button>
+<form method="post" action="/api/disconnect" id="disconnect"><button class="row">Desconectar Spotify</button></form>
+<form method="post" action="/logout"><button class="row">Cerrar sesión</button></form>
+</section>
+<section id="search" hidden><h2>Buscar letra</h2>
+<form id="find"><input id="q" type="search" placeholder="Canción o artista" aria-label="Canción o artista" maxlength="180" required/><button>Buscar</button></form>
+<div class="actions" id="search-actions"><a id="web" target="_blank" rel="noreferrer" hidden>Buscar en la web ↗</a><button id="paste">Pegar letra</button></div>
+<div id="matches" role="status"></div>
+<details id="other-search"><summary>Más opciones</summary>
+<button class="row" id="open-file">Abrir archivo LRC o TXT</button><input hidden id="file" type="file" accept=".lrc,.txt,text/plain"/>
+<a class="row" id="lrc-link" target="_blank" rel="noreferrer">Buscar un archivo LRC ↗</a>
+<a class="row" id="jp-link" target="_blank" rel="noreferrer">Buscar en japonés ↗</a>
+</details></section>
+<section id="saved" hidden><h2>Biblioteca</h2><div class="actions"><button id="new">Añadir letra</button><button id="import">Abrir archivo</button></div><div id="items"></div></section>
+<section id="entry" hidden><h2>Nueva letra</h2>
+<form id="save">
+<div id="paste-track" hidden><strong id="paste-title"></strong><small id="paste-artist"></small></div>
+<div id="transcript" hidden><span role="status" id="transcript-status"></span><button type="button" id="undo-transcript">Deshacer</button></div>
+<textarea id="body" placeholder="Pega aquí la letra" aria-label="Letra" required maxlength="80000" spellcheck="false" autocorrect="off"></textarea>
+<button type="button" id="more-entry" aria-expanded="false" aria-controls="entry-details">Detalles y sincronización</button>
+<div id="entry-details">
+<input id="name" placeholder="Título" aria-label="Título" maxlength="240" required/>
+<input id="by" placeholder="Artista" aria-label="Artista" maxlength="240"/>
+<label id="attach"><input id="bind" type="checkbox"/><span id="binding"></span></label>
+<div id="sync-options" hidden><label class="toggle"><span>Sincronizar <small id="method"></small></span><input type="checkbox" id="auto" checked/></label><button type="button" class="row" id="mark">Marcar versos al escuchar</button></div>
+</div>
+<p id="save-error" role="status"></p><button id="submit" class="primary">Guardar</button></form></section>
+<section id="detail" hidden><h2 id="savedtitle"></h2><p id="savedartist"></p><button id="use" class="primary"></button><button id="read" class="wide">Leer letra</button><button id="modify" class="row">Editar</button><button id="delete" class="row">Eliminar de la biblioteca</button></section>
+<section id="reading" hidden><h2 id="word" lang="ja"></h2><form id="fix"><label for="kana">Lectura en hiragana</label><input id="kana" lang="ja" maxlength="60" autocomplete="off" /><button class="primary">Guardar</button></form><button class="wide" id="reset">Usar diccionario</button></section>
+<section id="studio" hidden>
+<h2>Marcar versos</h2>
+<div class="studio-status"><span id="count"></span><time id="clock"></time></div>
+<div class="studio-controls"><button id="restart">Al principio</button><button id="studio-play">Reproducir</button></div><div id="cue"><p id="last"></p><p id="next"></p><p id="after"></p></div>
+<p id="mark-error" role="status"></p>
+<button class="primary" id="beat">Marcar ahora</button>
+<div class="actions"><button id="undo">Deshacer</button><button id="done">Aplicar marcas</button></div>
+</section>
+<section id="confirm" hidden><h2 id="question"></h2><p id="subject"></p><button id="accept" class="wide"></button><button id="cancel" class="wide">Cancelar</button></section>
+</div>
+</dialog>
+<script is:inline src={"/app.js?v="+version} defer></script>
+</Layout>

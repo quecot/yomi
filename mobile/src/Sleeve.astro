@@ -1,0 +1,10 @@
+---
+const { spinning = false } = Astro.props
+---
+<div class:list={["sleeve", { spinning }]} aria-hidden="true">
+  <div class="vinyl"></div>
+  <div class="label"></div>
+  <div class="print" lang="ja"><ruby>音<rt>おん</rt>楽<rt>がく</rt></ruby></div>
+  {spinning && <canvas id="turntable" hidden></canvas>}
+  {!spinning && <div class="groove">✳︎</div>}
+</div>

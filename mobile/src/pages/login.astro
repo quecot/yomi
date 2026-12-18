@@ -1,0 +1,15 @@
+---
+import Layout from "../Layout.astro"
+import Sleeve from "../Sleeve.astro"
+---
+<Layout login>
+<section class="intro">
+<Sleeve/>
+<form method="post" action="/login">
+<label for="pass">Contraseña</label>
+<input id="pass" type="password" name="password" required autocomplete="current-password" maxlength="200" />
+<p class="error" id="clave">Contraseña incorrecta</p>
+<button class="primary">Entrar</button>
+</form>
+</section>
+</Layout>
