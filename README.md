@@ -1,59 +1,25 @@
-[![Yomi · Sing along with kana. A tiny train circles a record beside two phones showing a mixed Japanese and English verse and a sunset over Mount Fuji.](docs/media/yomi.jpg)](docs/media/yomi.mp4)
+[![Yomi · Sing along with kana. A tiny train circles a record beside two phones showing lyrics and a sunset over Mount Fuji.](docs/media/yomi.jpg)](#one-chorus-in-four-languages)
 
 # Yomi
 
-I built Yomi to sing along to Japanese songs without stopping halfway through a verse to look up a kanji. It follows what’s playing on Spotify and puts hiragana above the characters that need it. In 食べる, only 食 gets the reading た.
+I kept pausing Japanese songs on Spotify to look up kanji. Yomi adds furigana to the lyrics so I can read <ruby>一緒<rt>いっしょ</rt></ruby>に<ruby>歌<rt>うた</rt></ruby>おう (“Let’s sing together”) in time with the music.
 
-**[Watch the 24-second demo with sound ↗](docs/media/yomi.mp4)** · [Four seasons in 18 seconds](docs/media/four-seasons.mp4) · [Set up the PWA](mobile/README.md) · [Install on Mac](docs/desktop.md)
+[Self-host the web app](mobile/README.md) · [Install the Mac extension](docs/desktop.md)
 
-## One chorus, four languages
+## One chorus in four languages
 
-The chorus of *Spring Express* starts with 一緒に歌おう. Listen for the same invitation in English, Spanish and Catalan.
+**Sound on** · [Spring Express](docs/media/yomi.mp4) (24 seconds)
 
-[![Three lines from Spring Express with katakana above each word. Sing with me, Canta conmigo, Canta amb mi.](docs/media/katakana.jpg)](docs/media/yomi.mp4)
+https://github.com/user-attachments/assets/d872ad41-bd4a-4d54-903e-5807a6120de7
 
-Turn on **Katakana** in the web app for pronunciation guides in those three languages. Yomi can also pick out English words in a Japanese line, like 星の下で **Sing with me**.
+The web app adds katakana to English, Spanish and Catalan lyrics. It also picks up English words inside a Japanese verse.
 
-[Listen to the full song](docs/media/spring-express.mp3) · [Get the timed lyrics](docs/media/spring-express.lrc)
+![Sing with me, Canta conmigo and Canta amb mi, with katakana above each word.](docs/media/katakana.jpg)
 
-## One song, three views
+## The train follows the lyrics
 
-Tap beside the words to cycle from **lyrics over the landscape** to **lyrics only** to **just the train**. Tap the scenery to bring the lyrics back at the current verse.
+When a verse moves from 春 (spring) to 夏 (summer), the scenery changes with it. Tap a line to hear it again, or tap beside the words to switch views.
 
-<p align="center">
-  <a href="docs/media/lyrics.jpg"><img src="docs/media/lyrics.jpg" width="32%" alt="Japanese lyrics with furigana over a faint spring landscape"></a>
-  <a href="docs/media/plain.jpg"><img src="docs/media/plain.jpg" width="32%" alt="The same verse on a plain dark background"></a>
-  <a href="docs/media/scene.jpg"><img src="docs/media/scene.jpg" width="32%" alt="The spring train, with the lyrics hidden and playback still at 1:01"></a>
-</p>
+[![The train passes cherry blossoms, a summer lake, autumn leaves and snow.](docs/media/seasonal-train.webp)](docs/media/four-seasons.mp4)
 
-- **Tap a word or its reading** to jump to that verse. On a wrapped verse, the empty space at the end of each line still switches views.
-- **Hold a kanji** to fix a reading when the singer pronounces it differently.
-- **Bring your own lyrics.** Paste text, a timestamped transcript or an LRC file. Yomi can find matching timings, estimate missing lines or let you mark each verse as you listen.
-- **Follow the beat.** Three dots breathe through long breaks. When the lyrics include word timings, the highlight moves through the verse.
-
-## When the lyrics say spring
-
-[![An animated train passes cherry blossoms, a summer lake, autumn leaves and snow. Watch the full film.](docs/media/seasonal-train.webp)](docs/media/four-seasons.mp4)
-
-Cherry blossoms appear. When the lyrics move on to 夏, the view turns to summer. You can also pick a season for a track. The sky follows the time of day, and the train slows when you pause and picks up speed when you press play.
-
-## Two ways to use Yomi
-
-| | [Phone and tablet](mobile/README.md) | [Spotify for Mac](docs/desktop.md) |
-| --- | --- | --- |
-| Where it runs | A private, installable web app on Cloudflare | A Spicetify extension inside Spotify |
-| Where lyrics come from | Your library, LRCLIB and other lyric sources | Spotify’s existing lyrics and miniplayer |
-| What you need | A Spotify developer app and your own Worker | Spotify, Homebrew and Spicetify |
-| Readings | On the device, with manual corrections | On the Mac, with an embedded dictionary |
-
-Both use [Kuromoji](https://github.com/takuyaa/kuromoji.js) and IPADIC. You can use the phone app with the Mac switched off. Playback stays in Spotify.
-
-## Before you install
-
-Yomi is a personal project in private preview. Each web deployment has **one shared library and one Spotify connection**. Keep its password private. Readings and automatic timings can be wrong, especially for names and live recordings.
-
-The demo pairs original lyrics with music and vocals generated by Google Lyria 4. The phone footage comes from the iOS Simulator with simulated playback. The app interface is in Spanish.
-
-[Build and release checklist](docs/RELEASING.md) · [Desktop dependency notices](docs/desktop.md#licenses) · [Web app data and licenses](mobile/README.md#data-and-licenses)
-
-Yomi is independent of Spotify.
+[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets)
