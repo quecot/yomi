@@ -1,6 +1,6 @@
 # Preparing a Yomi release
 
-Yomi is in private preview. The commands below run locally. They do not publish a tag, deploy a Worker or modify Spotify.
+The commands below run locally. They do not publish a tag, deploy a Worker or modify Spotify.
 
 ## Check a fresh checkout
 
