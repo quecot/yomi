@@ -2,9 +2,11 @@
 
 # Yomi
 
-I kept pausing Japanese songs on Spotify to look up kanji. Yomi adds furigana to the lyrics so I can read <ruby>一緒<rt>いっしょ</rt></ruby>に<ruby>歌<rt>うた</rt></ruby>おう (“Let’s sing together”) in time with the music.
+I kept pausing Spotify to look up kanji. Yomi puts the reading (*furigana*) above the words so I can sing <ruby>一緒<rt>いっしょ</rt></ruby>に<ruby>歌<rt>うた</rt></ruby>おう (“let’s sing together”) without missing the next line.
 
-[Self-host the web app](mobile/README.md) · [Install the Mac extension](docs/desktop.md)
+Yomi is a **PWA you can host yourself**. Play music on your speakers and follow the lyrics on your phone or computer.
+
+[Self-host Yomi](mobile/README.md#set-up-a-private-instance) · [Playback controls](mobile/README.md#while-listening) · [Mac extension](docs/desktop.md)
 
 ## One chorus in four languages
 
@@ -12,18 +14,31 @@ I kept pausing Japanese songs on Spotify to look up kanji. Yomi adds furigana to
 
 https://github.com/user-attachments/assets/d872ad41-bd4a-4d54-903e-5807a6120de7
 
-The web app adds katakana to English, Spanish and Catalan lyrics. It also picks up English words inside a Japanese verse. Hold a kanji to save the way the singer reads it on that recording.
+For Japanese speakers learning other languages, I did it the other way round. Yomi adds katakana to English, Spanish and Catalan lyrics, even to “Sing with me” inside a Japanese verse.
 
 ![Sing with me, Canta conmigo and Canta amb mi, with katakana above each word.](docs/media/katakana.jpg)
 
-## The train follows the lyrics
+Hold a kanji to save the singer’s pronunciation for that song. Your corrections and any [lyrics you add](mobile/README.md#lyrics-and-timing) sync across devices.
 
-When the singer gets to 夏 (summer), the scenery changes. Yomi follows word timings when available and estimates them from the lines otherwise. Turn on **Lyric effects** to see little illustrations appear as you sing.
+## Word by word
+
+Tap a line to hear it again. Yomi highlights words and syllables as you sing. If a song only has line timings, Yomi estimates when each word starts.
+
+Turn on **Settings → Lyric effects** and a star might skate past when you sing 星. Choose **Some** for 100 handpicked words or **All** for all 500.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/lyric-effects-still.webp">
+  <img src="docs/media/lyric-effects.webp" alt="星 (star), 夢 (dream) and 音楽 (music) light up in turn above a skateboarding star, a dreaming cat and a boombox.">
+</picture>
+
+## The train is the seek bar
+
+When the singer gets to 夏 (summer), the cherry blossoms give way to green leaves. Tap beside a verse to hide the scenery, then tap again for just the train. Drag it back to replay the chorus.
 
 [![The train passes cherry blossoms, a summer lake, autumn leaves and snow.](docs/media/seasonal-train.webp)](docs/media/four-seasons.mp4)
 
-Tap a line to hear it again. Tap beside the words to cycle through lyrics with scenery, lyrics alone and the train. With the lyrics hidden, drag the train to seek.
+There are **30 passengers and 160 looks** to spot. Your first encounter with each one leaves a ticket in **Library → Passport** with the song you were playing. The chick with dango only rides during cherry blossom season.
 
-There are 30 passengers to meet. Your passport keeps a ticket for each new outfit, with the song that was playing when you first saw it.
+![A chick with dango peers out of a train window beside a ticket for Spring Express stamped in Kyoto.](docs/media/first-ticket.webp)
 
-[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets) · [Source code under MIT](LICENSE)
+[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets) · [MIT license](LICENSE)
