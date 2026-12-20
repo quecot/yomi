@@ -1,5 +1,13 @@
-// A swipe can start anywhere in the controls except on the seek bar.
-// While folded the bottom edge remains tappable after the hint fades.
+import { t } from "./i18n";
+// Ignore finger jitter before taking over a tap. A longer vertical pull
+// commits the change even if it starts on a playback button.
+const dragStart = 12;
+const toggleDistance = 28;
+
+function pointerClick(event: MouseEvent) {
+  return event.detail > 0 || ("pointerType" in event && !!event.pointerType);
+}
+
 export function playbackDrawer(
   handle: HTMLElement,
   reduced: MediaQueryList,
@@ -21,6 +29,8 @@ export function playbackDrawer(
     y: number;
     height: number;
     vertical: boolean;
+    hintOnTap: boolean;
+    stop: AbortController;
   } | undefined;
 
   function hint() {
@@ -32,8 +42,8 @@ export function playbackDrawer(
   function reflect() {
     handle.setAttribute("aria-expanded", String(expanded));
     const label = expanded
-      ? "Ocultar controles de reproducción"
-      : "Mostrar controles de reproducción";
+      ? t("Ocultar controles de reproducción")
+      : t("Mostrar controles de reproducción");
     handle.setAttribute("aria-label", label);
     handle.title = label;
     // The one way back to the current verse must stay reachable in either mode.
@@ -87,41 +97,52 @@ export function playbackDrawer(
 
   // A swipe starting on play or skip must not trigger the button on release.
   footer.addEventListener("click", (event) => {
-    if (!suppressClick || !event.detail) return;
+    if (!suppressClick || !pointerClick(event)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  handle.addEventListener("click", () => {
-    if (!drag && !handle.hidden) setExpanded(!expanded);
+  handle.addEventListener("click", (event) => {
+    // Keep the native button action for keyboard and assistive activation.
+    if (!pointerClick(event) && !drag && !handle.hidden) setExpanded(!expanded);
   });
   footer.addEventListener("pointerdown", (event) => {
     if (!event.isPrimary || event.button !== 0 || drag || handle.hidden) return;
     suppressClick = false;
     const target = event.target as Element;
     if (target.closest("#progress, #follow")) return;
-    hint();
+    // WebKit can drop the button's click if we reveal the handle or move
+    // pointer capture off its icon between touch down and touch up.
+    const stop = new AbortController();
     drag = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       height: 0,
       vertical: false,
+      hintOnTap: !target.closest("#playback button"),
+      stop,
     };
-    try {
-      (target.closest("button") ?? footer).setPointerCapture?.(event.pointerId);
-    } catch {}
+    const options = { capture: true, signal: stop.signal };
+    doc.addEventListener("pointermove", move, options);
+    doc.addEventListener("pointerup", release, options);
+    doc.addEventListener("pointercancel", release, options);
+    footer.addEventListener("lostpointercapture", release, options);
   });
-  footer.addEventListener("pointermove", (event) => {
+  function stopTracking() {
+    drag?.stop.abort();
+    drag = undefined;
+  }
+  function move(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.id) return;
     const dy = event.clientY - drag.y;
     if (!drag.vertical) {
-      if (Math.max(Math.abs(dy), Math.abs(event.clientX - drag.x)) < 7) return;
+      const dx = Math.abs(event.clientX - drag.x);
+      if (Math.max(Math.abs(dy), dx) < dragStart) return;
       suppressClick = true;
-      if (Math.abs(event.clientX - drag.x) > Math.abs(dy)) {
-        drag = undefined;
-        return;
-      }
+      if (dx >= Math.abs(dy) || (expanded ? dy < 0 : dy > 0))
+        return stopTracking();
       drag.vertical = true;
+      hint();
       if (reduced.matches) return;
       finish();
       panel.hidden = false;
@@ -135,20 +156,20 @@ export function playbackDrawer(
     );
     panel.style.height = height + "px";
     panel.style.opacity = String(height / drag.height);
-  });
+  }
   function release(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.id) return;
-    const { y, vertical } = drag;
-    drag = undefined;
-    if (!vertical) return;
+    const { y, vertical, hintOnTap } = drag;
+    stopTracking();
+    if (!vertical) {
+      if (hintOnTap && event.type === "pointerup") hint();
+      return;
+    }
     const dy = event.clientY - y;
-    setExpanded(event.type === "pointerup" && Math.abs(dy) >= 28 ? dy < 0 : expanded);
+    setExpanded(event.type === "pointerup" && Math.abs(dy) >= toggleDistance ? dy < 0 : expanded);
   }
-  footer.addEventListener("pointerup", release);
-  footer.addEventListener("pointercancel", release);
-  footer.addEventListener("lostpointercapture", release);
   function reset() {
-    drag = undefined;
+    stopTracking();
     suppressClick = false;
     window.clearTimeout(hintTimer);
     delete footer.dataset.hint;
@@ -160,6 +181,7 @@ export function playbackDrawer(
   finish();
   if (!expanded) hint();
   return {
+    relabel: reflect,
     get moving() {
       return footer.hasAttribute("data-moving");
     },

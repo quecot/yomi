@@ -82,13 +82,15 @@ test("enhanced LRC round-trips accents, blank cues, spaces, offsets and repeated
   });
 });
 
-test("only exact lyrics can inherit a reference's internal times", () => {
+test("punctuation changes can inherit word times, substitutions cannot", () => {
   const lrc =
     "[00:01]  Un <00:02>camí\n[00:06]La <00:07>llum\n[00:10]Fins <00:11>demà";
   const original = plan("Un camí\nLa llum!\nFins demà", 40000, lrc);
   expect(original.rows[0].marks).toEqual([{ at: 3, ms: 2000 }]);
-  expect(original.rows[1].marks).toBeUndefined();
+  expect(original.rows[1].marks).toEqual([{ at: 3, ms: 7000 }]);
   expect(original.rows[2].marks).toEqual([{ at: 5, ms: 11000 }]);
+  const changed = plan("Un camí\nLa nit!\nFins demà", 40000, lrc);
+  expect(changed.rows[1].marks).toBeUndefined();
   expect(
     validTiming(
       {

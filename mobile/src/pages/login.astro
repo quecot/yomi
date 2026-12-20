@@ -1,6 +1,8 @@
 ---
 import Layout from "../Layout.astro"
 import Sleeve from "../Sleeve.astro"
+import { readFile } from "node:fs/promises"
+const {version}=JSON.parse(await readFile("public/version.json","utf8"))
 ---
 <Layout login>
 <section class="intro">
@@ -12,4 +14,5 @@ import Sleeve from "../Sleeve.astro"
 <button class="primary">Entrar</button>
 </form>
 </section>
+<script is:inline src={"/access.js?v="+version} defer></script>
 </Layout>

@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import type { Arrival } from "./src/passengers/encounter";
 import {
   carriageWidth,
   cruise,
@@ -40,10 +41,10 @@ test("next and previous exit in opposite directions while the scenery keeps movi
     expect(fresh.car!.paint).not.toBe(old.car!.paint);
     expect(
       new Set([
-        old.car!.left,
-        old.car!.right,
-        fresh.car!.left,
-        fresh.car!.right,
+        old.car!.left.id,
+        old.car!.right.id,
+        fresh.car!.left.id,
+        fresh.car!.right.id,
       ]).size,
     ).toBe(4);
     expect(frame(5000, 5300).car).toBe(fresh.car);
@@ -155,18 +156,20 @@ test("tempo controls scenery speed without teleporting on late metadata", () => 
     expect(travelled(20) - travelled(19)).toBeCloseTo(speed, 5);
   }
 });
-test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work", async () => {
-  const attrs = ["window", "document"] as const;
+
+function journeyCanvas() {
+  const attrs = ["window", "document", "Path2D"] as const;
   const saved = attrs.map((k) =>
     Object.getOwnPropertyDescriptor(globalThis, k),
   );
-  let paints = 0,
-    requests = 0;
+  let paints = 0;
   // Count draws of the cached panorama rather than testing a particular palette.
   const canvas = (primary = false): any => {
     const el = {
       clientWidth: 393,
       clientHeight: 556,
+      clientTop: 0,
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
       width: 0,
       height: 0,
       hidden: false,
@@ -187,15 +190,36 @@ test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work"
     return el;
   };
   const doc = { hidden: true, createElement: () => canvas() };
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: doc,
+  });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { devicePixelRatio: 3 },
+  });
+  Object.defineProperty(globalThis, "Path2D", {
+    configurable: true,
+    value: class {},
+  });
+  return {
+    canvas, doc,
+    get paints() { return paints; },
+    restore() {
+      attrs.forEach((key, i) =>
+        saved[i]
+          ? Object.defineProperty(globalThis, key, saved[i]!)
+          : Reflect.deleteProperty(globalThis, key),
+      );
+    },
+  };
+}
+
+test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work", async () => {
+  const view = journeyCanvas();
+  const { doc, canvas } = view;
+  let requests = 0;
   try {
-    Object.defineProperty(globalThis, "document", {
-      configurable: true,
-      value: doc,
-    });
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: { devicePixelRatio: 3 },
-    });
     const display = canvas(true);
     let resolve!: (bpm: number) => void;
     const pending = new Promise<number>((done) => {
@@ -208,15 +232,15 @@ test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work"
     const paint = (ms: number, still = false) =>
       scene.paint(ms, 182000, still, false);
     paint(125);
-    expect([paints, requests]).toEqual([0, 0]);
+    expect([view.paints, requests]).toEqual([0, 0]);
     doc.hidden = false;
     paint(1000, true);
     paint(5000, true);
-    expect([paints, requests]).toEqual([1, 0]);
+    expect([view.paints, requests]).toEqual([1, 0]);
     paint(5000);
     paint(5000);
     paint(5010);
-    expect([paints, requests]).toEqual([2, 1]);
+    expect([view.paints, requests]).toEqual([2, 1]);
     paint(5500);
     expect(display.hidden).toBe(false);
     expect(display.width * display.height).toBeLessThanOrEqual(1051000);
@@ -224,31 +248,104 @@ test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work"
     resolve(138);
     await pending;
     paint(6500);
-    expect([paints, requests]).toEqual([3, 1]);
+    expect([view.paints, requests]).toEqual([3, 1]);
 
     // A cue can change the landscape even at a fixed playhead. A
     // scrub through a transition must land on the requested season.
     const backdrop = journey(display, "b".repeat(22), undefined, "spring");
-    const count = paints;
+    const count = view.paints;
     backdrop.paint(7000, 182000, true, false, false, false, "spring");
     backdrop.paint(7000, 182000, true, false, false, false, "summer");
     backdrop.paint(7000, 182000, true, false, false, false, "summer");
-    expect(paints - count).toBe(2);
+    expect(view.paints - count).toBe(2);
     backdrop.paint(8000, 182000, false, true, false, false, "autumn");
-    const beforeSeek = paints;
+    const beforeSeek = view.paints;
     backdrop.paint(3000, 182000, false, true, true, false, "spring");
-    expect(paints - beforeSeek).toBe(1);
+    expect(view.paints - beforeSeek).toBe(1);
     expect(requests).toBe(1);
     expect(display.hidden).toBe(false);
     backdrop.dispose();
+
+    const wide = canvas();
+    wide.clientWidth = 2560;
+    wide.clientHeight = 1440;
+    const panorama = journey(wide, "c".repeat(22));
+    panorama.paint(7000, 182000, true, false);
+    expect([wide.width, wide.height]).toEqual([1920, 1080]);
+    panorama.dispose();
   } finally {
-    attrs.forEach((key, i) =>
-      saved[i]
-        ? Object.defineProperty(globalThis, key, saved[i]!)
-        : Reflect.deleteProperty(globalThis, key),
-    );
+    view.restore();
   }
 });
+
+for (const still of [false, true]) {
+  test(`a modal defers the ticket on the same train (${still ? "reduced motion" : "moving scene"})`, () => {
+    const view = journeyCanvas();
+    view.doc.hidden = false;
+    const display = view.canvas(true);
+    const id = "m".repeat(22);
+    const arrivals: Arrival[] = [];
+    let time = 1000, position = 60000;
+    const clock = spyOn(performance, "now").mockImplementation(() => time);
+    // Keep the daylight cache from expiring in the middle of a parked frame.
+    const wall = spyOn(Date, "now").mockReturnValue(+new Date(2026, 5, 14, 12));
+    const scene = journey(display, id, undefined, "summer", (arrival) => {
+      arrivals.push(arrival);
+      return 3;
+    });
+    scene.confirm(id, undefined, "summer");
+    function tick(frames: number, modalOpen: boolean, playing = true) {
+      for (let i = 0; i < frames; i++) {
+        time += 100;
+        if (playing) position += 100;
+        scene.paint(position, 180000, still, playing, false, false, "summer", !modalOpen);
+      }
+      expect(display.hidden).toBe(false);
+      return scene.carriage()!.nose;
+    }
+    try {
+      const initial = tick(1, true);
+      const first = view.paints;
+      const moving = tick(12, true);
+      if (still) {
+        expect(moving).toBe(initial);
+        expect(view.paints).toBe(first);
+      } else {
+        expect(moving).toBeGreaterThan(initial);
+        expect(view.paints).toBeGreaterThan(first);
+      }
+      expect(arrivals).toBeEmpty();
+
+      // The train brakes while covered and remains parked after closing.
+      const stopped = tick(18, true, false);
+      const parked = view.paints;
+      expect(tick(12, false, false)).toBe(stopped);
+      expect(view.paints).toBe(parked);
+      expect(arrivals).toBeEmpty();
+
+      // Opening a sheet partway through the 850 ms encounter must restart
+      // the visible interval without consuming the ticket or changing tracks.
+      const resumed = tick(5, false);
+      if (still) expect(resumed).toBe(stopped);
+      else expect(resumed).toBeGreaterThan(stopped);
+      tick(12, true);
+      tick(9, false);
+      expect(arrivals).toBeEmpty();
+      tick(1, false);
+      expect(arrivals).toHaveLength(1);
+      expect(arrivals[0].id).toBe(id);
+      expect(arrivals[0].riders).toHaveLength(2);
+      tick(12, true);
+      tick(12, false);
+      expect(arrivals).toHaveLength(1);
+    } finally {
+      scene.dispose();
+      wall.mockRestore();
+      clock.mockRestore();
+      view.restore();
+    }
+  });
+}
 
 test("pause brakes, play accelerates, and the running clock rejoins the playhead", () => {
   for (const steps of [26, 52, 104]) {

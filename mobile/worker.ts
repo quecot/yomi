@@ -4,11 +4,18 @@ import { originalText, plan, validTiming } from "./src/sync";
 import { parseLrc, type Timing } from "./src/timing";
 import { alternatives, lrclibLrc } from "./sources";
 import { playbackCommand } from "./commands";
+import { createPassport, stampPassport } from "./passport-ledger";
+import { passportRequest, passportWire, type PassportRequest } from "./src/passport-state";
+import {
+  mergeReadings, readingRequest, type ReadingRequest, type ReadingState,
+} from "./src/reading-state";
 import { recordingTempo } from "./tempo";
 import { isSeason, songSeason } from "./src/song-season";
 import type { Season } from "./src/daylight";
 import { DurableObject } from "cloudflare:workers";
-import { origin, providerHeaders } from "./generated/site";
+import { origin, passportEdition, providerHeaders } from "./generated/site";
+import { trainSession } from "./train-session";
+import type { Carriage } from "./src/boarding";
 const callback = origin + "/callback";
 type Secrets = Env & { PASSWORD: string };
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -78,11 +85,14 @@ type Playback = {
   position: number;
   playing: boolean;
   image: string;
+  imageLarge?: string;
   at: number;
 };
 type Result = {
+  carriage?: Carriage;
   controls?: boolean;
   trackRevision?: number;
+  readingVersion?: number;
   seasonOverride?: Season | null;
   song?: Playback | null;
   connected: boolean;
@@ -109,8 +119,11 @@ type Saved = {
   target?: string;
 };
 export class Player extends DurableObject<Secrets> {
+  private readonly trains: ReturnType<typeof trainSession>;
   constructor(ctx: DurableObjectState, env: Secrets) {
     super(ctx, env);
+    this.trains = trainSession(ctx.storage.kv);
+    createPassport(ctx.storage.sql, passportEdition);
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY, title TEXT, artist TEXT, source TEXT, target TEXT UNIQUE, body TEXT, updated INTEGER)",
     );
@@ -219,6 +232,12 @@ export class Player extends DurableObject<Secrets> {
       .toArray();
     return since === undefined ? entries : { version, entries };
   }
+  passport(request: PassportRequest) {
+    const { delta, changed } = stampPassport(this.ctx.storage.sql, request, passportEdition);
+    if (changed.length)
+      this.notify({ type: "passport", ...passportWire({ ...delta, entries: changed }) });
+    return passportWire(delta);
+  }
   // The preference belongs to the recording, independently of lyric edits.
   // Cache the current track so playback samples don't add a storage read.
   private preference?: { target: string; season: Season | null };
@@ -238,12 +257,40 @@ export class Player extends DurableObject<Secrets> {
     }
     return { season };
   }
+  private pronunciation?: { target: string; state: ReadingState };
+  private readingsFor(target: string) {
+    if (this.pronunciation?.target !== target) {
+      this.pronunciation = {
+        target,
+        state: this.kv.get<ReadingState>("readings:" + target) ??
+          { version: 0, values: {} },
+      };
+    }
+    return this.pronunciation.state;
+  }
+  readings(request: ReadingRequest) {
+    // A previously unlinked text might have been bound while this device
+    // was offline. Resolve its current recording before importing old edits.
+    const { target: id } = request;
+    const target = id.length === 36 ? this.song(id, "")?.target || id : id;
+    const previous = this.readingsFor(target);
+    if (!request.edits && !request.imports) return previous;
+    const state = mergeReadings(previous, request);
+    if (state !== previous) {
+      if (bytes(JSON.stringify(state)).length > 256000) return null;
+      this.kv.put("readings:" + target, state);
+      this.pronunciation = { target, state };
+      this.notify({ type: "readings", target, state });
+    }
+    return state;
+  }
   trackState(target: string) {
     const instrumental = this.kv.get<boolean>("instrumental:" + target);
     const saved = this.song("", target);
     return {
       trackRevision: this.revision(target),
       seasonOverride: this.seasonFor(target),
+      readings: this.readingsFor(target),
       instrumental,
       saved: instrumental ? null : saved,
       season:
@@ -355,6 +402,11 @@ export class Player extends DurableObject<Secrets> {
         this.bump(previous.target);
       return item.target ? this.bump(item.target) : undefined;
     });
+    if (item.target && previous && !previous.target) {
+      const source = this.readingsFor(id);
+      if (source.version)
+        this.readings({ target: item.target, imports: source.values });
+    }
     return {
       id,
       updated,
@@ -369,6 +421,8 @@ export class Player extends DurableObject<Secrets> {
         .toArray();
       if (!row) return;
       this.kv.delete("timing:" + id);
+      this.kv.delete("readings:" + id);
+      if (this.pronunciation?.target === id) this.pronunciation = undefined;
       this.bump();
       if (row.target) this.bump(String(row.target));
     });
@@ -543,6 +597,7 @@ export class Player extends DurableObject<Secrets> {
   }
   private reset() {
     this.generation++;
+    this.trains.clear();
     this.recent = undefined;
     this.pending = undefined;
     this.expected = undefined;
@@ -715,6 +770,9 @@ export class Player extends DurableObject<Secrets> {
               : 2500;
     const data = {
       ...this.recent,
+      carriage: this.recent.song
+        ? this.trains.forTrack(this.recent.song.id, Date.now())
+        : undefined,
       nextRead: Math.max(
         350,
         Math.max(
@@ -726,6 +784,9 @@ export class Player extends DurableObject<Secrets> {
       // Spotify playback is cached briefly, but lyric writes must be visible immediately.
       trackRevision: this.recent.song
         ? this.revision(this.recent.song.id)
+        : undefined,
+      readingVersion: this.recent.song
+        ? this.readingsFor(this.recent.song.id).version
         : undefined,
       seasonOverride: this.recent.song
         ? this.seasonFor(this.recent.song.id)
@@ -803,6 +864,7 @@ export class Player extends DurableObject<Secrets> {
         playing: p.is_playing,
         image:
           item.album?.images?.[1]?.url || item.album?.images?.[0]?.url || "",
+        imageLarge: item.album?.images?.[0]?.url,
         at,
       },
     };
@@ -844,7 +906,7 @@ async function lyrics(req: Request) {
         album: x.albumName,
         duration: x.duration * 1000,
         instrumental: x.instrumental === true,
-        synced: lrclibLrc(x.syncedLyrics),
+        synced: lrclibLrc(x.syncedLyrics, x.hasWordSync === true ? x.lyricsfile : undefined),
         plain: x.plainLyrics,
       })),
   );
@@ -853,6 +915,8 @@ async function route(req: Request, env: Secrets): Promise<Response> {
   const url = new URL(req.url),
     path = url.pathname,
     post = req.method === "POST";
+  if (url.origin !== origin)
+    return new Response(null, { status: 403 });
   const player = env.PLAYER.getByName("owner");
   if (!env.PASSWORD || env.PASSWORD.length < 16)
     return new Response(null, { status: 503 });
@@ -868,7 +932,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     ) >
       (path === "/api/save"
         ? 180000
-        : path === "/api/align"
+        : path === "/api/align" || path === "/api/readings" || path === "/api/passport"
           ? 100000
           : path === "/api/timing"
             ? 32000
@@ -895,6 +959,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     !post &&
     [
       "/manifest.webmanifest",
+      "/access.js",
       "/style.css",
       "/icon-180.png",
       "/icon-192.png",
@@ -953,6 +1018,18 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     return Response.json(
       await player.library(since === null ? undefined : Number(since)),
     );
+  }
+  if (path === "/api/passport" && post) {
+    const data = await req.json().catch(() => null);
+    if (!passportRequest(data)) return new Response(null, { status: 400 });
+    if ((data.edition ?? 0) !== passportEdition) return new Response(null, { status: 409 });
+    return Response.json(await player.passport(data));
+  }
+  if (path === "/api/readings" && post) {
+    const data = await req.json<unknown>().catch(() => null);
+    if (!readingRequest(data)) return new Response(null, { status: 400 });
+    const state = await player.readings(data);
+    return state ? Response.json(state) : new Response(null, { status: 413 });
   }
   if (path === "/api/season" && post) {
     const body = await req
@@ -1070,8 +1147,8 @@ export default {
     h.set(
       "Cache-Control",
       r.ok &&
-        (/^\/kana-[\w-]+\.js$/.test(new URL(req.url).pathname) ||
-          /^\/(app\.js|style\.css)\?v=[a-f0-9]{16}$/.test(
+        (/^\/(?:kana|word-effects)-[\w-]+\.js$/.test(new URL(req.url).pathname) ||
+          /^\/(app\.js|access\.js|style\.css)\?v=[a-f0-9]{16}$/.test(
             new URL(req.url).pathname + new URL(req.url).search,
           ))
         ? "private,max-age=31536000,immutable"

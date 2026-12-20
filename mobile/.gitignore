@@ -8,3 +8,5 @@ public/
 worker-configuration.d.ts
 wrangler.jsonc
 generated/
+# Local timing benchmarks may include full lyrics and listening data.
+*.jsonl

@@ -1,4 +1,7 @@
-import { coats, liveries, passengers, type Carriage } from "./carriage";
+import { board, coats, liveries, type Carriage } from "./carriage";
+import { costume } from "./passengers/calendar";
+import { portraits, type Passenger } from "./passengers/catalogue";
+import { windowTrim } from "./passengers/render";
 import { conductor } from "./railway";
 import { clamp, lerp, mix, smooth } from "./daylight";
 import { box, dot, glow, oval, path, ramp, tau, type Pen } from "./ink";
@@ -55,19 +58,29 @@ function spur(at: number, out: number): { x: number; z: number } {
   };
 }
 
-const stock: Carriage[] = [
-  { paint: 0, coat: 0, left: "rabbit", right: "kappa" },
-  { paint: 1, coat: 2, left: "penguin", right: "chick" },
-  { paint: 8, coat: 1, left: "fox", right: "panda" },
-  { paint: 4, coat: 0, left: "tanuki", right: "frog" },
-];
+// The idle record has no Spotify track. Give it the same odds on every
+// entrance, keeping the cast fixed throughout a lap, even during a resize.
+let lastLap: number | undefined;
+let idleCar: Carriage | undefined;
+const noHolidays = new Set<Passenger>();
+function lapTicket(lap: number) {
+  if (!idleCar || lastLap !== lap) {
+    idleCar = board(idleCar);
+    lastLap = lap;
+  }
+  return idleCar;
+}
 
 function bump(t: number, when: number, duration: number) {
   const d = (t - when) / duration;
   return Math.abs(d) < 1 ? (1 + Math.cos(d * Math.PI)) / 2 : 0;
 }
 
-export function toyMotion(elapsed: number, halfWidth: number) {
+export function toyMotion(
+  elapsed: number,
+  halfWidth: number,
+  active: ReadonlySet<Passenger> = noHolidays,
+) {
   const lap = Math.floor(elapsed / circuit);
   const t = elapsed - lap * circuit;
   const straight = approach + turn * easingRadius;
@@ -117,7 +130,7 @@ export function toyMotion(elapsed: number, halfWidth: number) {
     0.9 * bump(t, 2.73, 0.17) -
     1.2 * bump(t, 5.47, 0.19);
   const wave = smooth((t - 3.06) / 0.28) * (1 - smooth((t - 4.61) / 0.26));
-  return { t, at, lean, bounce, wave, car: stock[lap % stock.length] };
+  return { t, at, lean, bounce, wave, car: lapTicket(lap), active };
 }
 
 type Motion = ReturnType<typeof toyMotion>;
@@ -241,6 +254,9 @@ function friends(c: Pen, m: Motion) {
   for (let i = 0; i < 3; i++) {
     const x = [-27.5, -2.5, 25.5][i];
     const width = i === 2 ? 26.6 : 21;
+    const rider = i === 0 ? car.left : car.right;
+    const look = costume(rider, m.active);
+    const age = t + i * 0.83;
     box(c, x - width / 2, -34.8, width, 18.5, 5.2, glass, ink, 1.65);
     c.save();
     c.clip();
@@ -259,9 +275,16 @@ function friends(c: Pen, m: Motion) {
     } else {
       c.scale(0.66, 0.66);
       c.rotate(m.lean * 2.8 + 0.085 * Math.sin(t * 2.7 + i));
-      passengers[i === 0 ? car.left : car.right](c);
+      portraits[rider.id].draw(c, look, age);
     }
     c.restore();
+    if (i !== 2) {
+      c.save();
+      c.translate(x, -25.55);
+      c.scale(width / 35, 18.5 / 27);
+      windowTrim(c, rider, look, age);
+      c.restore();
+    }
     box(c, x - width * 0.37, -33.7, width * 0.68, 1, 0.5, "#fff9e543");
   }
   c.save();

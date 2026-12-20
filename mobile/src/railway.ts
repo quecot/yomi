@@ -1,4 +1,7 @@
-import { coats, liveries, drawPassengers, type Carriage } from "./carriage";
+import { coats, liveries, type Carriage } from "./carriage";
+import { drawPassengers, windowGlass } from "./passengers/render";
+import type { Discovery } from "./passengers/encounter";
+import type { Passenger } from "./passengers/catalogue";
 import { carriageWidth, mix, wrap, type Daylight } from "./daylight";
 import {
   box,
@@ -17,8 +20,8 @@ const ink = "#231e3d",
   biscuit = "#fff1c3",
   brass = "#ffc25b";
 
-// The conductor peeks over the dashboard. The cap, ears, two passengers
-// and carriage are inked once; just the blink and paw are animated.
+// The cap, ears and carriage are painted once. The two passengers ride
+// on a separate layer between the cached body and the glass reflections.
 export function conductor(c: Pen, car: Carriage) {
   const [fur, stripe] = coats[car.coat];
   const navy = liveries[car.paint][3];
@@ -99,19 +102,11 @@ function body(c: Pen, sky: Daylight, car: Carriage) {
       box(c, x, -77, 5, 6 + (x % 5), 2.5, sky.p.snow);
     box(c, 15, -82, 37, 4.1, 2, sky.p.snow);
   }
-  const glass = ramp(
-    c,
-    -59,
-    -30,
-    mix("#dc824c", "#3e82b3", light),
-    mix("#ffca71", "#95dee7", light),
-    mix("#ffecae", "#e0f7da", light),
-  );
+  const glass = windowGlass(c, light, -44.5);
   box(c, 10, -58, 21, 40, 6, band, ink, 2.5);
   box(c, 13, -54, 15, 21, 4, glass);
   dot(c, 25, -27, 1.7, ink);
   for (const x of [37, 77]) box(c, x, -58, 35, 27, 8, glass, ink, 2.7);
-  drawPassengers(c, car);
   // Single four-point crest on the enamel.
   sparkle(c, 74, -20, 5.75, biscuit);
   box(c, 127, -59, 47, 28.5, 9, glass, ink, 2.75);
@@ -237,7 +232,9 @@ function rollingStock(
   t: number,
   remaining: number,
   lean: number,
-  paw: string,
+  ticket: Carriage,
+  active: ReadonlySet<Passenger>,
+  discovery?: Discovery,
 ) {
   c.save();
   c.translate(-carriageWidth, 0);
@@ -295,6 +292,7 @@ function rollingStock(
     c.globalAlpha = 1;
   }
   c.drawImage(car, -8, -90, 198, 94);
+  drawPassengers(c, ticket, active, t, discovery);
   // A broad, moving glint catches the top of each pane. Keep the
   // passengers' eyes clear and tie its travel to the wheels, even on seeks.
   const glint = wrap(-offset * 0.52, 82);
@@ -320,7 +318,7 @@ function rollingStock(
   c.save();
   c.translate(161 + Math.sin(wave * 10) * lift * 1.85, -32 - lift * 6);
   c.rotate(0.1 + Math.sin(wave * 10) * lift * 0.29);
-  box(c, -3.8, -3.7, 7.6, 6.8, 3.3, paw, ink, 1.2);
+  box(c, -3.8, -3.7, 7.6, 6.8, 3.3, coats[ticket.coat][0], ink, 1.2);
   for (const x of [-1, 1]) path(c, "#c5875c", [x, -3, x, -1.7], 0.7);
   c.restore();
   if (sky.light < 1) {
@@ -331,13 +329,20 @@ function rollingStock(
   c.restore();
 }
 
-export function railway(w: number, h: number, ratio: number, sky: Daylight) {
+export function railway(
+  w: number,
+  h: number,
+  ratio: number,
+  sky: Daylight,
+  active: ReadonlySet<Passenger>,
+) {
   const car = surface(198, 94, ratio);
   let painted: Carriage | undefined;
   const bridge = viaduct(ratio, sky);
   const rail = h * 0.745;
   const size = Math.min(1.13, h / 503);
   return {
+    rail,
     size,
     draw(
       c: Pen,
@@ -347,6 +352,7 @@ export function railway(w: number, h: number, ratio: number, sky: Daylight) {
       duration: number,
       lean: number,
       look: Carriage | null,
+      discovery?: Discovery,
     ) {
       c.save();
       c.translate(0, rail);
@@ -396,7 +402,9 @@ export function railway(w: number, h: number, ratio: number, sky: Daylight) {
           t,
           duration - t,
           lean,
-          coats[look.coat][0],
+          look,
+          active,
+          discovery,
         );
       }
       c.restore();

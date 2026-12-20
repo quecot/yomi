@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { breath } from "./src/interludes";
 import { active, parseLrc } from "./src/timing";
 import { plan } from "./src/sync";
+import { transcriptImport } from "./src/transcript";
 import { isRestMarker, planRests, restAt, restProgress } from "./src/rests";
 
 test("the intro leads straight into the first verse, respecting the LRC offset", () => {
@@ -60,6 +61,48 @@ test("an unusually long gap creates a wait without moving, adding or retiming an
   expect(active(rows, 28000)).toBe(3);
 });
 
+test("an inferred break waits for the final measured onset and the words after it", () => {
+  const verse = "[00:00]A\n[00:01.8]B\n[00:03.6]hello <00:12.5>world\n";
+  const rows = parseLrc(verse + "[00:21.7]C");
+  const snapshot = structuredClone(rows);
+  const rests = planRests(rows, 30000);
+  expect(restAt(rests, 12500)).toBeUndefined();
+  expect(restAt(rests, 13399)).toBeUndefined();
+  expect(restAt(rests, 15000)?.end).toBe(21700);
+  expect(rows).toEqual(snapshot);
+  // Leave the lyric up when too little of the original gap remains.
+  expect(planRests(parseLrc(verse + "[00:18]C"), 30000)).toEqual([]);
+});
+
+test("real word ends take precedence over an estimated tail, including trailing punctuation", () => {
+  const rows = parseLrc(
+    "[00:00]A\n[00:02]B\n[00:04]夜の<00:12.5>空<00:13.1>。  \n[00:19]C",
+  );
+  const rests = planRests(rows, 30000);
+  expect(restAt(rests, 13099)).toBeUndefined();
+  expect(restAt(rests, 13100)).toEqual({
+    start: 13100,
+    end: 19000,
+    next: 3,
+    marker: -1,
+  });
+});
+
+test("invalid word timing cannot move a break and an explicit rest always wins", () => {
+  const rows = parseLrc("[00:00]A\n[00:02]B\n[00:04]hello\n[00:20]C");
+  const expected = planRests(rows, 30000);
+  rows[2].marks = [{ at: 3, ms: 22000 }];
+  expect(planRests(rows, 30000)).toEqual(expected);
+  rows[2].marks = [{ at: 7, ms: 15000 }];
+  expect(planRests(rows, 30000)).toEqual(expected);
+  const explicit = parseLrc(
+    "[00:00]A\n[00:02]B\n[00:04]hello <00:12.5>world\n[00:13]♪\n[00:20]C",
+  );
+  expect(planRests(explicit, 30000)).toEqual([
+    { start: 13000, end: 20000, next: 4, marker: 3 },
+  ]);
+});
+
 test("steady slow songs, long Japanese phrases and long transcript chunks keep their full turn", () => {
   const slow = parseLrc("[00:00]A\n[00:13]B\n[00:25]C\n[00:39]D");
   expect(planRests(slow, 60000)).toEqual([]);
@@ -88,6 +131,56 @@ test("estimates only show explicit rests, including those from partial cloud ali
   expect(p.estimated).toBe(true);
   expect(planRests(p.rows, 80000, p.estimated)).toEqual([
     { start: 35000, end: 54000, next: 3, marker: 2 },
+  ]);
+});
+
+test("partial timestamps cannot create a pause on either side of an interpolated verse", () => {
+  const raw = "[00:00]A\n[00:02]B\n[00:04]C\nB\n[01:00]E\n[01:02]F";
+  const p = plan(raw, 90000);
+  expect(p.estimated).toBe(true);
+  expect(planRests(p.rows, 90000, p.estimated, parseLrc(raw))).toEqual([]);
+
+  const untimedIntro = "A\n[00:16]B\n[00:19]C\n[00:40]D\n[00:43]E";
+  const intro = plan(untimedIntro, 110000);
+  expect(intro.rows[0].ms).toBeGreaterThan(3500);
+  expect(
+    planRests(intro.rows, 110000, intro.estimated, parseLrc(untimedIntro)),
+  ).toEqual([{ start: 24000, end: 40000, next: 3, marker: -1 }]);
+});
+
+test("a partial YouTube paste keeps the measured intro and gaps between real captions", () => {
+  const clip = transcriptImport(
+    "0:08\nA\n0:11\nB\n0:14\nC\nD\n1:10\nE\n1:13\nF\n1:37\nG\n1:40\nH",
+    110000,
+  )!;
+  const raw = "[re:Yomi YouTube]\n" + clip.raw;
+  const p = plan(raw, 110000);
+  expect(p.estimated).toBe(true);
+  expect(planRests(p.rows, 110000, p.estimated, parseLrc(raw))).toEqual([
+    { start: 0, end: 8000, next: 0, marker: -1 },
+    { start: 78000, end: 97000, next: 6, marker: -1 },
+  ]);
+});
+
+test("an explicit pause survives even if the following verse is interpolated", () => {
+  const raw =
+    "[00:08]A\n[00:11]B\n[00:14]C\n[00:17]♪\nD\n[01:10]E\n[01:13]F";
+  const p = plan(raw, 110000);
+  expect(p.estimated).toBe(true);
+  expect(planRests(p.rows, 110000, p.estimated, parseLrc(raw))).toEqual([
+    { start: 0, end: 8000, next: 0, marker: -1 },
+    { start: 17000, end: p.rows[4].ms, next: 4, marker: 3 },
+  ]);
+});
+
+test("a complete reference alignment supersedes the original partial timestamps", () => {
+  const raw =
+    "[00:08]One\n[00:11]Two\n[00:14]Three\nFour\n[01:10]Five\n[01:13]Six";
+  const p = plan(raw, 110000, raw.replace("Four", "[00:21]Four"));
+  expect(p.estimated).toBe(false);
+  expect(planRests(p.rows, 110000, p.estimated, parseLrc(raw))).toEqual([
+    { start: 0, end: 8000, next: 0, marker: -1 },
+    { start: 26000, end: 70000, next: 4, marker: -1 },
   ]);
 });
 

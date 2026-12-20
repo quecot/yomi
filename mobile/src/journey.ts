@@ -3,6 +3,9 @@ import { surface, type Pen } from "./ink";
 import { panorama } from "./lake";
 import { seasonal } from "./seasons";
 import { railway } from "./railway";
+import { celebrations } from "./passengers/calendar";
+import { passengerWatch, type Stamp } from "./passengers/encounter";
+import type { Carriage } from "./boarding";
 import { trainTrip, type Direction, type TrainFrame } from "./train-trip";
 
 // Keep the shoreline and house positions for the whole journey. During a
@@ -22,28 +25,33 @@ export function landscape(
   const scale = Math.min(width / 400, height / 356);
   const w = width / scale,
     h = height / scale;
+  // The full-width desktop panorama needs enough pixels for the carriage
+  // windows and wires. Keep a ceiling even on high-density 4K displays.
+  const pixels = width >= 900 ? 1920 * 1080 : 1_050_000;
   const ratio =
-    scale * Math.min(density || 1, 2, Math.sqrt(1_050_000 / (width * height)));
+    scale * Math.min(density || 1, 2, Math.sqrt(pixels / (width * height)));
   if (!canvas.getContext("2d", { alpha: false }))
     throw Error("Canvas unavailable");
   const { pen: c } = surface(w, h, ratio, canvas);
 
+  const active = celebrations(date);
   function scenery(season: Season) {
     const sky = daylight(date, season);
     canvas.style?.setProperty("--sky", sky.p.sky);
     const layer = surface(w, h, ratio);
     const lake = panorama(layer.pen, w, h, w * sky.sunX, sky, seed);
-    const train = railway(w, h, ratio, sky);
+    const train = railway(w, h, ratio, sky, active);
     const air = seasonal(w, h, ratio, seed, sky);
     return {
       season,
       size: train.size,
+      rail: train.rail,
       draw(pen: Pen, f: TrainFrame) {
         const x = f.nose * train.size;
         pen.drawImage(layer.sheet, 0, 0, w, h);
         lake(pen, f.time);
         air.far(pen, f.time, f.distance);
-        train.draw(pen, f.t, f.distance, x, f.duration, f.lean, f.car);
+        train.draw(pen, f.t, f.distance, x, f.duration, f.lean, f.car, f.discovery);
         air.near(pen, f.time, f.distance, x);
       },
       dispose() {
@@ -69,6 +77,8 @@ export function landscape(
   }
   return {
     width: w / current.size,
+    rail: current.rail / h,
+    active,
     get blending() {
       return !!blend;
     },
@@ -106,6 +116,7 @@ export function journey(
   id: string,
   lookup?: Tempo,
   season?: Season,
+  stamp?: Stamp,
 ) {
   let scene: ReturnType<typeof landscape> | undefined;
   let last: TrainFrame | undefined;
@@ -117,7 +128,8 @@ export function journey(
     revision = 0;
   let lastStill = false;
   const trip = trainTrip();
-  if (lookup) trip.arrive();
+  const watch = stamp && passengerWatch(stamp);
+  if (lookup) trip.arrive(track);
   const observer =
     typeof ResizeObserver === "undefined"
       ? undefined
@@ -147,9 +159,28 @@ export function journey(
   }
   return {
     begin,
+    adopt(id: string, car: Carriage) {
+      if (id === track) trip.adopt(car);
+    },
+    hold: trip.hold,
+    carriage() {
+      if (stopped || resized || !scene || !last || !trip.aboard(last.car))
+        return;
+      // Project the frame actually on screen. The sky above the drawing is
+      // a CSS border, and the canvas backing store can be capped below DPR.
+      const { left, top } = canvas.getBoundingClientRect();
+      return {
+        left,
+        top,
+        rail: canvas.clientTop + canvas.clientHeight * scene.rail,
+        width: canvas.clientWidth,
+        scale: canvas.clientWidth / scene.width,
+        nose: last.nose,
+      };
+    },
     repeat() {
       trip.begin(performance.now());
-      trip.arrive();
+      trip.arrive(track);
     },
     confirm(next: string, getTempo: Tempo | undefined, nextSeason?: Season) {
       begin(next, nextSeason);
@@ -158,7 +189,7 @@ export function journey(
       if (getTempo) lookup = getTempo;
       else if (!lookup) trip.tempo(null);
       season = nextSeason;
-      trip.arrive();
+      trip.arrive(track);
     },
     skip(direction: Direction) {
       trip.skip(direction, performance.now());
@@ -174,6 +205,7 @@ export function journey(
       seeking = false,
       resizing = false,
       activeSeason = season,
+      allowDiscovery = true,
     ) {
       if (stopped || document.hidden) return;
       if (!still) requestTempo();
@@ -211,12 +243,19 @@ export function journey(
           seeking,
         );
         const desired = activeSeason ?? calendarSeason(new Date(now));
+        if (watch) {
+          frame.discovery = watch(
+            track, frame, world.width, world.active, desired, instant, now,
+            allowDiscovery && playing && !seeking && ms < duration && trip.aboard(frame.car), still,
+          );
+        }
         if (
           !refresh &&
           !world.blending &&
           world.season === desired &&
           still === lastStill &&
           last &&
+          !frame.discovery && !last.discovery &&
           frame.time === last.time &&
           frame.car === last.car &&
           frame.nose === last.nose &&

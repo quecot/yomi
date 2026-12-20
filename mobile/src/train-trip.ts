@@ -1,4 +1,4 @@
-import { board, type Carriage } from "./carriage";
+import { ticketFor, type Carriage } from "./carriage";
 import {
   carriageWidth,
   clamp,
@@ -10,6 +10,7 @@ import {
   trainPosition,
 } from "./daylight";
 import type { Random } from "./ink";
+import type { Discovery } from "./passengers/encounter";
 
 export type Direction = "previous" | "next";
 export type TrainFrame = {
@@ -20,11 +21,12 @@ export type TrainFrame = {
   car: Carriage | null;
   t: number;
   duration: number;
+  discovery?: Discovery;
 };
 
 // Song time places the carriage. The lake, catenary and particle layers have
 // one continuous clock and odometer, even across an empty track lookup.
-export function trainTrip(random: Random = Math.random) {
+export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
   let car: Carriage | null = null,
     lastCar: Carriage | undefined;
   let phase = 0,
@@ -41,6 +43,7 @@ export function trainTrip(random: Random = Math.random) {
     | undefined;
   let preview: Direction | undefined;
   let boarding = false;
+  let held: number | undefined;
   let entrance: { start: number; from: number; span: number } | undefined;
 
   function depart(dir: Direction, now: number, quick: boolean) {
@@ -90,13 +93,14 @@ export function trainTrip(random: Random = Math.random) {
     preview = undefined;
     car = null;
     boarding = false;
+    held = undefined;
     entrance = undefined;
     priorTime = undefined;
     clock = trainMotion();
   }
-  function arrive() {
+  function arrive(id = "") {
     if (car) return;
-    car = lastCar = board(lastCar, random);
+    car = lastCar = tickets(id, lastCar, random);
     boarding = !!last;
   }
   function tempo(bpm: number | null) {
@@ -122,7 +126,10 @@ export function trainTrip(random: Random = Math.random) {
     const duration = still ? 0 : durationMs / 1000;
     const local = still ? 0 : visual.ms / 1000;
     const t = Math.min(local, duration || Infinity);
-    const dt = priorTime === undefined ? (last ? 0 : local) : local - priorTime;
+    // While the finger moves the train, keep the landscape steady. Changing
+    // the playhead by minutes must not whip the poles across the screen.
+    const delta = priorTime === undefined ? (last ? 0 : local) : local - priorTime;
+    const dt = held !== undefined ? 0 : delta;
     priorTime = local;
     const travel = (at: number) => railDistance(at, speed, anchor, initial);
     distance += travel(phase + dt) - travel(phase);
@@ -132,13 +139,17 @@ export function trainTrip(random: Random = Math.random) {
       boarding = false;
       preview = undefined;
     }
+    if (held !== undefined && !seeking) {
+      if (!still) entrance = { start: now, from: held, span: 240 };
+      held = undefined;
+    }
     const result: TrainFrame = {
       time: phase,
       distance,
-      nose: trainPosition(width, t, duration),
+      nose: held ?? trainPosition(width, t, duration),
       lean: visual.lean,
       car,
-      t,
+      t: held !== undefined && last ? last.t : t,
       duration,
     };
     if (departure) {
@@ -180,6 +191,13 @@ export function trainTrip(random: Random = Math.random) {
   }
   return {
     begin,
+    adopt(shared: Carriage) {
+      if (car && car !== shared) car = lastCar = shared;
+    },
+    hold(nose: number) {
+      held = nose;
+    },
+    aboard: (visible: Carriage | null) => !!visible && car === visible && !departure && !preview,
     arrive,
     skip,
     cancelSkip,

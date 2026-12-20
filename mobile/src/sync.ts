@@ -7,6 +7,8 @@ import {
   type Timing,
 } from "./timing";
 import { hiragana } from "../../src/readings";
+import { remapMarks } from "./remap-marks";
+import { estimateLines } from "./line-estimates";
 
 export type Plan = { rows: Line[]; matched: number; estimated: boolean };
 type Context = {
@@ -15,6 +17,7 @@ type Context = {
   timing?: Timing;
   readings?: string[];
   referenceReadings?: string[];
+  cues?: boolean;
 };
 const clean = (s: string) =>
   hiragana(s.normalize("NFKC").toLowerCase()).replace(/[\s\p{P}\p{S}]/gu, "");
@@ -243,6 +246,69 @@ export function referenceLines(reference: string, duration: number) {
   );
 }
 
+// A partial paste can have a different lead-in from the available LRC.
+// A single nearby timestamp corroborates the clock. Shift even a short
+// lead-in only when multiple anchors agree exactly. For larger shifts
+// the existing one-second tolerance still allows manual timing jitter.
+function referenceOffset(
+  manual: Map<number, number>,
+  reference: Map<number, number>,
+) {
+  if (!manual.size) return 0;
+  const deltas: number[] = [];
+  for (const [i, ms] of manual) {
+    const other = reference.get(i);
+    if (other !== undefined) deltas.push(ms - other);
+  }
+  if (!deltas.length) return;
+  if (deltas.length >= 2 && deltas.every((delta) => delta === deltas[0]))
+    return deltas[0];
+  if (deltas.every((delta) => Math.abs(delta) <= 1500)) return 0;
+  if (deltas.length < 2) return;
+  const min = Math.min(...deltas),
+    max = Math.max(...deltas);
+  if (max - min <= 1000) return Math.round((min + max) / 2);
+}
+
+function completeAnchors(
+  known: Map<number, number>,
+  points: Map<number, number>,
+  wordEnds: Map<number, number>,
+  count: number,
+  duration: number,
+) {
+  if (!points.size || (points.size > 1 && new Set(points.values()).size < 2))
+    return;
+  const shift = referenceOffset(known, points);
+  if (shift === undefined) return;
+  // Reserve room for any missing lines on both sides of each timestamp.
+  // Manual anchors and their original words always take precedence.
+  let next = 0,
+    lastIndex = -1,
+    lastMs = -1;
+  for (let i = 0; i < count; i++) {
+    while (next < count && !known.has(next)) next++;
+    if (next === i) {
+      lastIndex = i;
+      lastMs = Math.max(known.get(i)!, (wordEnds.get(i) ?? 0) - 1);
+      next++;
+      continue;
+    }
+    const point = points.get(i);
+    if (point === undefined) continue;
+    const ms = point + shift;
+    if (
+      ms - lastMs < i - lastIndex ||
+      (known.get(next) ?? duration) - ms < next - i
+    )
+      continue;
+    known.set(i, ms);
+    lastIndex = i;
+    lastMs = ms;
+  }
+  return shift;
+}
+
 function weight(text: string) {
   // Count Japanese morae, including long vowels and small っ. Contracted
   // sounds like きょ take a single beat. Unread kanji get a rough fallback.
@@ -303,10 +369,10 @@ export function plan(
     const matched = timing.matched ?? text.length;
     return { rows, matched, estimated: matched < text.length };
   }
-  const ref = original.length ? [] : referenceLines(reference, duration);
-  const known = original.length
-    ? new Map<number, number>()
-    : match(text, ref, context);
+  const ref = referenceLines(reference, duration);
+  const points = match(text, ref, context);
+  const known = new Map<number, number>();
+  const wordEnds = new Map<number, number>();
   const offset = Number(raw.match(/\[offset:\s*([+-]?\d+)\s*\]/i)?.[1] || 0);
   let previous = -1;
   for (const [i, s] of tagged.entries()) {
@@ -314,54 +380,44 @@ export function plan(
     const ms = Math.max(0, s.ms - offset);
     if (ms > previous && ms < duration) {
       known.set(i, ms);
+      // The following estimate must not cut off the last pasted word.
+      const last = s.marks?.at(-1);
+      if (last && last.ms + ms - s.ms < duration)
+        wordEnds.set(i, last.ms + ms - s.ms);
       previous = ms;
     }
   }
-  const rows: Line[] = text.map((text) => ({ text, ms: 0 }));
-  const intro = Math.min(9000, duration * 0.06),
-    end = duration - Math.min(6000, duration * 0.035);
-  const weights = text.map((t, i) => weight(context.readings?.[i] || t));
-  const average =
-    weights.reduce((sum, x) => sum + x, 0) / Math.max(1, weights.length);
-  // Leave some breathing room between stanzas, unless blank lines are
-  // merely the formatting of every single line.
-  const gaps = source.map((s, i) =>
-    Math.min(2, (source[i + 1]?.index ?? s.index + 1) - s.index - 1),
-  );
-  if (gaps.filter(Boolean).length < source.length * 0.5)
-    for (let i = 0; i < weights.length; i++)
-      weights[i] += gaps[i] * average * 0.85;
-  let from = 0,
-    start = intro;
-  for (let i = 0; i <= rows.length; i++) {
-    if (!known.has(i) && i !== rows.length) continue;
-    const stop = known.get(i) ?? Math.max(start + 1, end);
-    if (from === 0 && !known.has(0)) start = Math.min(start, stop / (i + 1));
-    const total = weights.slice(from, i).reduce((s, n) => s + n, 0);
-    let sum = 0;
-    for (let k = from; k < i; k++) {
-      rows[k].ms = Math.round(start + ((stop - start) * sum) / total);
-      sum += weights[k];
-    }
-    from = i;
-    start = stop;
-  }
-  // A reference can time a group of lines. Use its internal boundaries
-  // only when the written verse itself agrees, including punctuation.
+  const shift = completeAnchors(known, points, wordEnds, text.length, duration);
+  const rows: Line[] = text.map((text, i) => ({ text, ms: known.get(i) ?? 0 }));
+  if (known.size < rows.length)
+    estimateLines(
+      rows,
+      duration,
+      known,
+      text.map((t, i) => weight(context.readings?.[i] || t)),
+      text.map(clean),
+      source.map((s, i) =>
+        Math.min(2, (source[i + 1]?.index ?? s.index + 1) - s.index - 1),
+      ),
+      wordEnds,
+      context.cues === true || /^\[re:Yomi YouTube\]\r?\n/.test(raw),
+    );
+  // Resolve by reference index BEFORE any clock shift. A group match
+  // alone is not sufficient to remap its individual word boundaries.
   const marked = new Map(ref.filter((l) => l.marks).map((l) => [l.ms, l]));
-  for (const [i, ms] of known) {
+  for (const i of known.keys()) {
     const row = rows[i],
-      source = tagged[i] ?? marked.get(ms);
-    if (!source?.marks || source.text.trim() !== row.text.trim()) continue;
-    const shift =
-      row.text.length -
-      row.text.trimStart().length -
-      (source.text.length - source.text.trimStart().length);
-    const marks = source.marks.map((m) => ({
-      at: Math.max(0, Math.min(row.text.length, m.at + shift)),
-      ms: m.ms + row.ms - source.ms,
-    }));
-    if (validMarks(marks, row.ms, row.text.length, rows[i + 1]?.ms ?? duration))
+      source = tagged[i]?.marks
+        ? tagged[i]
+        : shift !== undefined && points.has(i)
+          ? marked.get(points.get(i)!)
+          : undefined;
+    if (!source?.marks) continue;
+    const marks = remapMarks(source, row);
+    if (
+      marks &&
+      validMarks(marks, row.ms, row.text.length, rows[i + 1]?.ms ?? duration)
+    )
       row.marks = marks;
   }
   return { rows, matched: known.size, estimated: known.size !== text.length };

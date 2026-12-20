@@ -26,7 +26,7 @@ export function lyricTap(
   enabled: () => boolean,
   toggle: () => void,
 ) {
-  let press: { x: number; y: number; time: number } | undefined;
+  let press: { id: number; x: number; y: number; time: number } | undefined;
   function cancel() {
     if (press) press.time = -Infinity;
   }
@@ -34,19 +34,23 @@ export function lyricTap(
     "pointerdown",
     (e) => {
       if (!e.isPrimary || e.button !== 0) return cancel();
-      press = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp };
     },
     { passive: true },
   );
-  scroller.addEventListener(
-    "pointermove",
-    (e) => {
-      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9)
-        cancel();
-    },
-    { passive: true },
-  );
-  scroller.addEventListener("pointercancel", cancel, { passive: true });
+  // The train can be dragged entirely outside the scroller if pointer
+  // capture is unavailable. Its follow-up click can still target the verse.
+  const view = scroller.ownerDocument.defaultView ?? window;
+  function moved(e: PointerEvent) {
+    if (!press || e.pointerId !== press.id || press.time === -Infinity) return;
+    if (
+      e.type === "pointercancel" ||
+      Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9
+    )
+      cancel();
+  }
+  for (const type of ["pointermove", "pointerup", "pointercancel"] as const)
+    view.addEventListener(type, moved, { capture: true, passive: true });
   // Capture before a paragraph can turn a tap beside its words into a seek.
   scroller.addEventListener(
     "click",
@@ -54,7 +58,8 @@ export function lyricTap(
       const start = press;
       press = undefined;
       if (!enabled() || e.defaultPrevented || e.button !== 0) return;
-      if (e.detail && start && e.timeStamp - start.time > 480) {
+      const pointer = e.detail || ("pointerType" in e && e.pointerType);
+      if (pointer && start && e.timeStamp - start.time > 480) {
         e.stopPropagation();
         return;
       }

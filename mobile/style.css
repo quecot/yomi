@@ -418,6 +418,7 @@ nav:has(#tools:not([hidden])) button {
 }
 #scroll {
   /* Give the keyboard indicator room outside the text without changing wrapping. */
+  position: relative;
   --focus-gutter: 9px;
   margin-inline: calc(-1 * var(--focus-gutter));
   padding-inline: var(--focus-gutter);
@@ -429,6 +430,20 @@ nav:has(#tools:not([hidden])) button {
   scrollbar-width: none;
   scroll-padding-block: 10%;
   mask-image: linear-gradient(transparent, #000 6%, #000 91%, transparent);
+}
+.word-art {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.word-ink,
+.word-ink > span {
+  position: relative;
+  pointer-events: none;
+}
+.word-ink.word-box,
+.word-ink.word-box > span {
+  display: inline-block;
 }
 #lines {
   padding: 3.5vh 1px 18vh;
@@ -867,7 +882,7 @@ dialog input {
 }
 #search-actions > * {
   min-width: max-content;
-  padding: 0 12px;
+  padding: 0 clamp(6px, 10vw - 30px, 12px);
   font-weight: 600;
 }
 #other-search summary,
@@ -1053,6 +1068,32 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .rail-scene.instrumental + #scroll {
   opacity: 0;
 }
+.rail-scene:is(.instrumental, .scenery) + #scroll {
+  --focus-gutter: var(--pad);
+  touch-action: pan-y pinch-zoom;
+}
+.rail-scene:is(.instrumental, .scenery) + #scroll[data-train-hover] {
+  cursor: grab;
+}
+.rail-scene:is(.instrumental, .scenery) + #scroll[data-train-drag] {
+  cursor: grabbing;
+}
+.rail-seek {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  padding: 7px 12px;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 20px;
+  box-shadow: 0 2px 14px #0003;
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
 .rail-scene canvas,
 .rail-scene:has(canvas[hidden])::before {
   mask-image: linear-gradient(
@@ -1194,7 +1235,7 @@ footer,
 #lines.synced p.active {
   color: var(--lime);
 }
-/* Only the current syllable gets a hint of the season. */
+/* The leading edge picks up a little of the season's colour. */
 #lines[data-season="spring"] {
   --note: #fff0df;
 }
@@ -1207,31 +1248,41 @@ footer,
 #lines[data-season="winter"] {
   --note: #ddf8ff;
 }
+#lines.synced p.active.word-timed {
+  --waiting: #b7c0a9;
+}
 #lines.synced p.active .syllable.awaiting {
-  color: #bec6b0;
+  color: var(--waiting);
 }
 #lines.synced p.active .syllable.singing {
-  color: color-mix(in srgb, var(--lime) 85%, var(--note, var(--lime)));
+  color: var(--lime);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #lines.synced p.active.arriving:not(.word-timed) {
-    animation: verse-arrival 460ms ease-out;
-  }
-  @keyframes verse-arrival {
-    0%, 100% {
-      transform: translateY(0);
-    }
-    32% {
-      transform: translateY(-0.055em);
-    }
-  }
-  #lines.synced .syllable {
-    position: relative;
-    top: 0;
-    transition: color 140ms ease-out, top 180ms ease-out;
-  }
+  /* A single character and its reading brighten together, on one baseline.
+     Leave ruby, ink effects and right-to-left scripts in the normal text pass. */
   #lines.synced p.active .syllable.singing {
-    top: -0.045em;
+    color: color-mix(in srgb, var(--waiting), var(--lime) var(--sung, 100%));
+  }
+  @supports ((background-clip: text) or (-webkit-background-clip: text)) and (color: color-mix(in srgb, red, blue)) {
+    #lines.synced:not(.editing) p.active .syllable.singing.sweep:not(:has(ruby, .word-ink)) {
+      background-image: linear-gradient(90deg,
+        var(--lime) 43%,
+        color-mix(in srgb, var(--lime) 76%, var(--note, var(--lime))) 48%,
+        var(--waiting) 57%);
+      background-size: 230% 100%;
+      background-position: calc(100% - var(--sung, 100%)) 0;
+      background-repeat: no-repeat;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+  }
+}
+@media (forced-colors: active) {
+  #lines.synced p.active .syllable.singing {
+    color: CanvasText !important;
+    background: none !important;
+    text-decoration: underline;
   }
 }
 #lines .rest-before {
@@ -1382,6 +1433,27 @@ footer,
 #panels h2 {
   display: none;
 }
+/* Size the library before its first request resolves. Keep the same scroll
+   container so back navigation still restores the reader's place. */
+#sheet[data-page="saved"] {
+  height: 80vh;
+  height: min(80dvh, 700px);
+}
+#sheet[data-page="saved"] #panels {
+  flex: 1 1 0;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+#saved {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+#items:not(:has(button)) {
+  margin-block: auto;
+  text-align: center;
+  font-size: 15px;
+}
 #handle {
   padding: 8px 14px 6px;
   touch-action: none;
@@ -1414,6 +1486,10 @@ footer,
   overflow: hidden;
   outline: none;
 }
+#sheet[data-page="confirm"] #sheet-title {
+  white-space: normal;
+  text-wrap: balance;
+}
 #close,
 #up {
   width: 44px;
@@ -1443,6 +1519,21 @@ footer,
 #sheet .row {
   letter-spacing: -0.15px;
 }
+#credits {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-decoration: none;
+}
+#credits svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+  stroke-linejoin: round;
+}
+#credits:active {
+  opacity: 0.7;
+}
 #sheet #subject {
   overflow-wrap: anywhere;
   text-align: center;
@@ -1462,17 +1553,97 @@ footer,
   gap: 14px;
 }
 #sheet #katakana-setting,
+#sheet #language-setting,
 #sheet #season-setting {
   margin: 0;
   min-height: 72px;
   cursor: pointer;
 }
+#sheet #language-setting {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+}
 #katakana-setting small,
+#word-effects-setting small,
 #season-setting small {
   display: block;
   font-size: 13px;
   color: var(--muted);
   margin-top: 3px;
+}
+#word-effects-setting {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 2.5vw, 12px);
+  min-height: 72px;
+}
+#sheet #word-effects-setting > label {
+  align-self: stretch;
+  margin: 0;
+  font-weight: inherit;
+  cursor: pointer;
+}
+#word-effects-setting > label[for] {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+#word-effects-setting .toggle {
+  flex: none;
+}
+#word-effects {
+  width: 49px;
+}
+#word-effect-modes {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  flex: none;
+  width: clamp(118px, 34vw, 144px);
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #ffffff10;
+}
+#word-effect-modes label {
+  position: relative;
+  margin: 0;
+  padding: 2px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#word-effect-modes input {
+  position: absolute;
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  height: 100%;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#word-effect-modes span {
+  display: grid;
+  place-items: center;
+  min-height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+#word-effect-modes input:checked + span {
+  color: var(--lime);
+  background: #ffffff15;
+  box-shadow: 0 1px 4px #0003, inset 0 0 0 1px #ffffff09;
+}
+#word-effect-modes input:focus-visible + span {
+  outline: 2px solid var(--lime);
 }
 #season-setting {
   position: relative;
@@ -1486,7 +1657,11 @@ footer,
   stroke-linejoin: round;
   pointer-events: none;
 }
+#language,
 #season {
+  max-width: 72%;
+  min-width: 0;
+  text-overflow: ellipsis;
   appearance: none;
   -webkit-appearance: none;
   font: inherit;
@@ -1502,6 +1677,13 @@ footer,
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* Long automatic language names can use the full row on compact screens. */
+#language {
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding-inline: 4px;
+}
+#language:focus-visible,
 #season:focus-visible {
   outline: 2px solid var(--lime);
 }

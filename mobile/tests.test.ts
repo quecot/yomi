@@ -7,7 +7,6 @@ import {
   instrumentalMatch,
   instrumentalVersion,
 } from "./src/timing";
-import { readdirSync } from "node:fs";
 import { lrclibLrc } from "./sources";
 
 test("LRCLIB strips timestamp padding without losing pauses, spacing or reading keys", () => {
@@ -107,9 +106,11 @@ test("an instrumental needs explicit evidence for the same recording", () => {
     expect(instrumentalVersion(title)).toBe(false);
 });
 test("production dictionary, punctuation and mixed lyrics without network", async () => {
-  const path =
-    "./dist/" + readdirSync("dist").find((s) => /^kana-[a-z0-9]+\.js$/.test(s));
-  const w = new Worker(path);
+  // A previous build's hashed dictionary can still be present in dist.
+  const app = await Bun.file("dist/app.js").text();
+  const dictionary = app.match(/\/kana-[a-z0-9]+\.js\b/)?.[0];
+  if (!dictionary) throw new Error("No Japanese dictionary in the production app");
+  const w = new Worker("./dist" + dictionary);
   try {
     const lines = [
       "東京で食べる。",

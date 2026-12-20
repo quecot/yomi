@@ -25,6 +25,7 @@ export type Lyrics = Track & {
 };
 export type Song = Track & {
   image: string;
+  imageLarge?: string;
   at: number;
   playing: boolean;
   position: number;
@@ -160,6 +161,28 @@ export function instrumentalMatch(song: Track, results: Lyrics[]) {
       Math.abs(song.duration - x.duration) <= 2000,
   );
 }
+function wordTimedLines(lrc: string, duration: number) {
+  if (!/<\d{1,3}:[0-5]\d/.test(lrc)) return 0;
+  const rows = parseLrc(lrc);
+  let count = 0;
+  for (const [i, { ms, text, marks }] of rows.entries()) {
+    const until = Math.min(rows[i + 1]?.ms ?? duration, duration);
+    if (!marks || ms < 0 || !validMarks(marks, ms, text.length, until))
+      continue;
+    // A line onset, final hold or punctuation alone cannot animate a word.
+    if (
+      marks.some(
+        (m) =>
+          m.ms > ms &&
+          m.ms < until &&
+          /[\p{L}\p{N}]/u.test(text.slice(0, m.at)) &&
+          /[\p{L}\p{N}]/u.test(text.slice(m.at)),
+      )
+    )
+      count++;
+  }
+  return count;
+}
 export function bestMatch(song: Track, results: Lyrics[]) {
   function score(x: Lyrics) {
     return (
@@ -168,7 +191,7 @@ export function bestMatch(song: Track, results: Lyrics[]) {
       Math.abs(song.duration - x.duration) / 1000
     );
   }
-  return results
+  const ranked = results
     .filter(
       (x) =>
         !x.instrumental &&
@@ -177,7 +200,35 @@ export function bestMatch(song: Track, results: Lyrics[]) {
         norm(x.artist) === norm(song.artist) &&
         Math.abs(song.duration - x.duration) <= 4000,
     )
-    .sort((a, b) => score(b) - score(a))[0];
+    .sort((a, b) => score(b) - score(a));
+  const first = ranked[0];
+  if (!first?.synced || ranked.length < 2) return first;
+  // Only break a top tie within the same recording. Keep version labels
+  // here, and never parse a lyric inside the sort comparator.
+  const top = score(first);
+  const seen = new Set([first.synced]);
+  let best = first,
+    coverage: number | undefined;
+  for (const item of ranked.slice(1)) {
+    if (score(item) !== top) break;
+    if (
+      !item.synced ||
+      seen.has(item.synced) ||
+      item.duration !== first.duration ||
+      normalizedName(item.title) !== normalizedName(first.title) ||
+      normalizedName(item.artist) !== normalizedName(first.artist) ||
+      normalizedName(item.album) !== normalizedName(first.album)
+    )
+      continue;
+    seen.add(item.synced);
+    coverage ??= wordTimedLines(first.synced, song.duration);
+    const marked = wordTimedLines(item.synced, song.duration);
+    if (marked > coverage) {
+      best = item;
+      coverage = marked;
+    }
+  }
+  return best;
 }
 export function formatTime(ms: number) {
   const seconds = Math.floor(Math.max(ms, 0) / 1000);

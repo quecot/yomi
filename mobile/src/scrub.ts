@@ -1,4 +1,5 @@
 import { formatTime } from "./timing";
+import { t } from "./i18n";
 
 type Playback = {
   duration(): number;
@@ -7,13 +8,27 @@ type Playback = {
   seek(ms: number): void;
 };
 
+// A surface can wait for a deliberate movement (undefined), decline a
+// gesture (null), or preview a position. Only a release commits the seek.
+type Sample = (
+  event: PointerEvent,
+  position: number,
+  duration: number,
+) => number | undefined | null;
+
 // Touch uses the full width of the visible track. The native range remains
 // available for VoiceOver and keyboard navigation, in whole seconds.
 export function createScrubber(root: HTMLElement, playback: Playback) {
   const doc = root.ownerDocument;
   const input = root.querySelector<HTMLInputElement>('input[type="range"]')!;
   const bar = root.querySelector<HTMLElement>("#bar")!;
-  let drag: { id: number; duration: number; stop: AbortController } | undefined;
+  let drag: {
+    id: number;
+    duration: number;
+    stop: AbortController;
+    surface: HTMLElement;
+    ms?: number;
+  } | undefined;
   let lastMs = -1,
     lastDuration = -1,
     lastSecond = -1;
@@ -39,7 +54,7 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
       input.value = String(second);
       input.setAttribute(
         "aria-valuetext",
-        formatTime(ms) + " de " + formatTime(total),
+        t("{count} de {total}", { count: formatTime(ms), total: formatTime(total) }),
       );
     }
     lastMs = ms;
@@ -49,11 +64,12 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
 
   function finish(target?: number) {
     if (!drag) return;
-    const { id, stop } = drag;
+    const { id, stop, surface, ms } = drag;
     drag = undefined;
     stop.abort();
+    if (surface.hasPointerCapture?.(id)) surface.releasePointerCapture(id);
+    if (ms === undefined) return;
     delete root.dataset.scrubbing;
-    if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id);
     if (target === undefined) draw(playback.position(), duration());
     else playback.seek(target);
     playback.preview(null);
@@ -66,7 +82,7 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
   function update(ms: number) {
     const total = duration();
     if (drag && total !== drag.duration) reset();
-    if (!drag) draw(ms, total);
+    if (drag?.ms === undefined) draw(ms, total);
   }
 
   // WebKit can send a compatibility click to the nearby lyrics button
@@ -76,45 +92,73 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
     passive: false,
   });
 
-  root.addEventListener("pointerdown", (event) => {
+  function startDrag(
+    surface: HTMLElement,
+    event: PointerEvent,
+    sample: Sample,
+    release?: () => void,
+  ) {
     const total = duration();
     if (drag || !event.isPrimary || event.button !== 0 || !total) return;
-    const { left, width } = root.getBoundingClientRect();
-    if (!width) return;
-    event.preventDefault();
+    const position = playback.position();
     const id = event.pointerId;
     const stop = new AbortController();
-    drag = { id, duration: total, stop };
-    root.dataset.scrubbing = "";
-    // Document listeners also handle a drag outside the bar if capture is
-    // unavailable. Dispose them before releasing capture to avoid a second end.
-    try {
-      root.setPointerCapture?.(id);
-    } catch {}
+    drag = { id, duration: total, stop, surface };
+    if (release) stop.signal.addEventListener("abort", release);
+    // Capture the mouse before it can leave the window. Touch still waits
+    // for a horizontal drag so a tap or native scroll can go through.
+    const mouse = event.pointerType === "mouse";
+    const capture = () => {
+      try {
+        surface.setPointerCapture?.(id);
+      } catch {}
+    };
+    if (mouse) capture();
+    const view = doc.defaultView ?? window;
     const options = { signal: stop.signal, capture: true };
     const cancel = (e: PointerEvent) => {
-      if (e.pointerId === id) reset();
+      if (e.pointerId !== id) return;
+      // Touch can transfer implicit capture from a child to this surface.
+      if (e.type === "pointercancel" || e.target === surface) reset();
     };
-    let previous = -1;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== id || !drag) return;
       if (duration() !== total) return reset();
+      // With capture unavailable, a mouse released outside the browser
+      // can re-enter without a pointerup. Never seek from that stale drag.
+      if (
+        mouse && e.type === "pointermove" &&
+        (event.buttons & 1) && !(e.buttons & 1)
+      )
+        return reset();
+      const value = sample(e, position, total);
+      if (value === undefined) {
+        if (e.type === "pointerup") reset();
+        return;
+      }
+      if (value === null || !Number.isFinite(value)) return reset();
+      e.preventDefault();
+      if (drag.ms === undefined) {
+        if (surface === root) root.dataset.scrubbing = "";
+        if (!mouse) capture();
+      }
       // The Spotify command accepts positions strictly below the duration.
-      const ms = Math.max(
-        0,
-        Math.min(total - 1, Math.round(((e.clientX - left) / width) * total)),
-      );
-      if (ms !== previous) {
-        previous = ms;
+      const ms = Math.max(0, Math.min(total - 1, Math.round(value)));
+      if (ms !== drag.ms) {
+        drag.ms = ms;
         draw(ms, total);
         playback.preview(ms);
       }
       if (e.type === "pointerup") finish(ms);
     };
-    doc.addEventListener("pointermove", move, options);
-    doc.addEventListener("pointerup", move, options);
-    doc.addEventListener("pointercancel", cancel, options);
-    root.addEventListener("lostpointercapture", cancel, options);
+    // Track releases beyond the original surface, even without capture.
+    if (mouse) view.addEventListener("pointerdown", (e) => {
+      if (e.pointerId === id && e.button === 0 && e !== event) reset();
+    }, options);
+    view.addEventListener("pointermove", move, options);
+    view.addEventListener("pointerup", move, options);
+    view.addEventListener("pointercancel", cancel, options);
+    surface.addEventListener("lostpointercapture", cancel, options);
     doc.addEventListener("visibilitychange", reset, options);
     doc.defaultView?.addEventListener("pagehide", reset, options);
     doc.defaultView?.addEventListener("blur", reset, { signal: stop.signal });
@@ -127,6 +171,15 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
       options,
     );
     move(event);
+    return () => {
+      if (drag?.stop === stop) reset();
+    };
+  }
+
+  root.addEventListener("pointerdown", (event) => {
+    const { left, width } = root.getBoundingClientRect();
+    if (!width) return;
+    startDrag(root, event, (e, _, total) => ((e.clientX - left) / width) * total);
   });
 
   function seek(ms: number) {
@@ -163,5 +216,8 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
     seek(targets[event.key]);
   });
 
-  return { reset, update };
+  return { reset, update, startDrag, relabel() {
+    lastSecond = lastMs = -1;
+    update(playback.position());
+  } };
 }

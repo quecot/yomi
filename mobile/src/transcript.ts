@@ -1,4 +1,4 @@
-import { encode } from "./sync";
+import { encode, plan, stamp } from "./sync";
 import type { Line } from "./timing";
 
 type Cue = { ms: number; lines: string[] };
@@ -101,7 +101,7 @@ function verses(text: string) {
  * Convert only a sequence of timed cues. A malformed or incomplete paste
  * stays editable as-is rather than losing its first or last lines.
  */
-export function transcriptInfo(text: string, durationMs?: number) {
+function transcriptRows(text: string, durationMs?: number) {
   if (
     /\[(?:\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?|offset:\s*[+-]?\d+\s*)\]/i.test(text)
   )
@@ -153,6 +153,7 @@ export function transcriptInfo(text: string, durationMs?: number) {
     .sort((a, b) => a - b);
   const pace = rates.length >= 3 ? rates[Math.floor(rates.length / 2)] : 90;
   const rows: Line[] = [];
+  const anchors = new Set<number>();
   for (const [i, cue] of blocks.entries()) {
     const { parts, weights, total } = cue;
     const outlier = rates.length >= 3 && cue.span > total * pace * 2.5;
@@ -161,6 +162,7 @@ export function transcriptInfo(text: string, durationMs?: number) {
         ? Math.min(cue.span, Math.round(total * pace))
         : cue.span;
     if (span < parts.length) return null;
+    anchors.add(rows.length);
     let before = 0;
     for (const [j, text] of parts.entries()) {
       const ms =
@@ -169,11 +171,102 @@ export function transcriptInfo(text: string, durationMs?: number) {
       before += weights[j];
     }
   }
+  return { rows, anchors, end };
+}
+
+function summary(rows: Line[], anchors: number) {
   return {
     lrc: encode(rows),
-    estimated: rows.length > cues.length,
-    anchors: cues.length,
+    estimated: rows.length > anchors,
+    anchors,
   };
+}
+
+export function transcriptInfo(text: string, durationMs?: number) {
+  const parsed = transcriptRows(text, durationMs);
+  return parsed && summary(parsed.rows, parsed.anchors.size);
+}
+
+// Keep only the first timestamp of each YouTube caption in the editable
+// source. Estimated times belong in the preview and can be replaced later
+// by measurements from a matching recording.
+export function transcriptImport(text: string, durationMs?: number) {
+  const parsed = transcriptRows(text, durationMs);
+  if (!parsed) return null;
+  const { rows, anchors, end } = parsed;
+  // Mixed formats could make LRC syntax consume words from the paste.
+  if (rows.some((line) => /<\d{1,3}:[0-5]\d(?:[.:]\d+)?>/.test(line.text)))
+    return null;
+  if (rows.length === anchors.size) {
+    const exact = summary(rows, anchors.size);
+    return { ...exact, raw: exact.lrc };
+  }
+  const raw = rows
+    .map((row, i) => (anchors.has(i) ? stamp(row.ms) : "") + row.text)
+    .join("\n");
+  const preview = plan(raw, end, "", { cues: true }).rows;
+  // Refuse conversion if a lyric looks like metadata, an anchor moved,
+  // or there is not enough time to fit all the verses in this recording.
+  if (
+    preview.length !== rows.length ||
+    preview.some(
+      (row, i) =>
+        row.text !== rows[i].text ||
+        (anchors.has(i) && row.ms !== rows[i].ms) ||
+        !Number.isSafeInteger(row.ms) ||
+        row.ms <= (preview[i - 1]?.ms ?? -1) ||
+        row.ms >= end,
+    )
+  )
+    return null;
+  // An unbound paste has no song clock. Use the caption-only preview.
+  const timed = durationMs && durationMs > 0 && Number.isFinite(durationMs);
+  return { ...summary(timed ? preview : rows, anchors.size), raw };
+}
+
+// The preview shows interpolated clocks as well as the original caption
+// anchors. Text edits must not promote those interpolations to measurements.
+// Match by row and its unchanged clock so repeated words stay independent.
+export function transcriptEdits(
+  preview: { raw: string; lrc: string },
+  body: string,
+): string | undefined {
+  const lines = (value: string) => {
+    const rows = value.split(/\r\n?|\n|\u2028|\u2029/);
+    if (rows.at(-1) === "") rows.pop();
+    return rows;
+  };
+  const clocked = lines(preview.lrc);
+  const source = lines(preview.raw);
+  const edited = lines(body);
+  if (
+    !clocked.length ||
+    clocked.length !== edited.length ||
+    clocked.length !== source.length
+  )
+    return;
+  for (const [i, row] of clocked.entries()) {
+    const prefix = row.match(/^\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\]/)?.[0];
+    if (!prefix || !edited[i].startsWith(prefix)) return;
+    const anchored = source[i] === row;
+    if (!anchored && source[i] !== row.slice(prefix.length)) return;
+    const text = edited[i].slice(prefix.length);
+    // New time tags, blank cues or metadata are intentional LRC edits.
+    // Let the caller keep the entire edited body in those cases.
+    if (!text.trim() || /(?:\[|<)\d+:\d|\[[a-z]+:/i.test(text)) return;
+    if (!anchored) edited[i] = text;
+  }
+  const raw = edited.join("\n");
+  // An untouched clock protects a lyric such as "Lyrics: …" from being
+  // mistaken for a trailing credit. Keep the full edit if removing that
+  // clock would lose the line. Ordinary edits need no second timing pass.
+  if (
+    source.at(-1) !== clocked.at(-1) &&
+    /[:：]/.test(edited.at(-1)!) &&
+    plan(raw, maxTime).rows.length !== edited.length
+  )
+    return;
+  return raw;
 }
 
 export function parseTranscript(

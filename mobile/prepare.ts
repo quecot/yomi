@@ -1,5 +1,7 @@
 import { build as buildDesktop, embeddedDictionary } from "../scripts/build";
 import { englishDictionary, englishNotices } from "./scripts/english";
+import { cast } from "./src/passengers/catalogue";
+import { translations } from "./src/locales/catalog";
 import sharp from "sharp";
 import { mkdir, unlink } from "node:fs/promises";
 
@@ -14,10 +16,23 @@ if (typeof host !== "string" || !/^[a-z0-9.-]+$/.test(host) ||
     new URL("https://" + host).hostname !== host)
   throw new Error("Set a custom domain in mobile/wrangler.jsonc.");
 const origin = "https://" + host;
+// A private installation can start a fresh collection without erasing the old
+// one. Leave this unset on existing installations to keep their passports.
+const passportEdition = config.vars?.PASSPORT_EDITION ?? 0;
+if (!Number.isSafeInteger(passportEdition) || passportEdition < 0)
+  throw new Error("PASSPORT_EDITION must be a non-negative integer.");
 await mkdir("generated", { recursive: true });
+// The Worker validates the same catalogue as the player, without importing
+// the canvas artwork into the server bundle.
+const looks = Object.fromEntries(cast.map(p => [p.id, p.variants.length]));
+await Bun.write("generated/roster.ts", `export const roster = ${JSON.stringify(looks)} as const;\n`);
 await Bun.write(
   "generated/site.ts",
-  `// Generated from the Wrangler route by prepare.ts.\nexport const origin = ${JSON.stringify(origin)};\nexport const providerHeaders = { "User-Agent": "Yomi/1.0 (" + origin + ")" };\n`,
+  `// Generated from the Wrangler route by prepare.ts.
+export const origin = ${JSON.stringify(origin)};
+export const passportEdition: number = ${passportEdition};
+export const providerHeaders = { "User-Agent": "Yomi/1.0 (" + origin + ")" };
+`,
 );
 await mkdir("public", { recursive: true });
 await Bun.write("public/LICENSE.txt", Bun.file("../LICENSE"));
@@ -62,7 +77,7 @@ await Bun.write(
 await Bun.write(
   "public/manifest.webmanifest",
   JSON.stringify({
-    name: "Yomi · Letras",
+    name: "Yomi",
     short_name: "Yomi",
     id: "/",
     start_url: "/",
@@ -70,7 +85,6 @@ await Bun.write(
     display: "standalone",
     theme_color: "#111315",
     background_color: "#111315",
-    lang: "es",
     icons: [192, 512].map((size) => ({
       src: "/icon-" + size + ".png",
       sizes: size + "x" + size,
@@ -79,35 +93,77 @@ await Bun.write(
     })),
   }),
 );
+// Public pages share the same locale selection without exposing the player.
+const accessKeys = ["Yomi · Letras", "Contraseña", "Contraseña incorrecta", "Entrar",
+  "Sin conexión", "Reintentar"] as const;
+const accessStrings = Object.fromEntries(Object.entries(translations).map(([code, values]) =>
+  [code, Object.fromEntries(accessKeys.map(key => [key, values[key]]))]));
+const access = await Bun.build({
+  entrypoints: ["./src/access.ts"],
+  target: "browser",
+  format: "iife",
+  minify: true,
+  define: { ACCESS_STRINGS: JSON.stringify(accessStrings) },
+});
+if (!access.success) throw new AggregateError(access.logs);
+const accessScript = await access.outputs[0].text();
+await Bun.write("public/access.js", accessScript);
+// Only load the illustrations when opted in. The module's hash also
+// changes app.js so existing Home Screen installations get the prompt.
+const effects = await Bun.build({
+  entrypoints: ["./src/word-effects/index.ts"],
+  target: "browser",
+  format: "esm",
+  minify: true,
+});
+if (!effects.success) throw new AggregateError(effects.logs);
+const illustrations = "word-effects-" + effects.outputs[0].hash + ".js";
+await Bun.write("public/" + illustrations, effects.outputs[0]);
+for await (const name of new Bun.Glob("word-effects-*.js").scan("public"))
+  if (name !== illustrations && /^word-effects-[a-z0-9]+\.js$/.test(name))
+    await unlink("public/" + name);
 const app = await Bun.build({
   entrypoints: ["./src/app.ts"],
+  external: ["/" + illustrations],
   target: "browser",
   format: "iife",
   minify: true,
   define: {
     KANA_URL: JSON.stringify("/" + filename),
     ENGLISH_URL: JSON.stringify("/" + phonetics),
+    WORD_EFFECTS_URL: JSON.stringify("/" + illustrations),
   },
 });
 if (!app.success) throw new AggregateError(app.logs);
 await Bun.write("public/app.js", app.outputs[0]);
 const hash = new Bun.CryptoHasher("sha256");
-hash.update(origin);
+hash.update(await Bun.file("generated/site.ts").arrayBuffer());
+hash.update(accessScript);
 hash.update(await app.outputs[0].arrayBuffer());
 for (const path of [
   "worker.ts",
+  "train-session.ts",
   "src/sync.ts",
+  "src/reading-state.ts",
+  "passport-ledger.ts",
+  "src/passport-state.ts",
   "src/timing.ts",
   "sources.ts",
+  "lyricsfile.ts",
   "alignment.ts",
   "references.ts",
   "commands.ts",
   "tempo.ts",
   "style.css",
+  "desktop.css",
+  "passport.css",
+  "install.css",
   "sw.js",
   "src/Layout.astro",
   "src/pages/index.astro",
+  "src/pages/login.astro",
   "src/Sleeve.astro",
+  "src/Install.astro",
   "public/manifest.webmanifest",
 ])
   hash.update(await Bun.file(path).arrayBuffer());
@@ -115,6 +171,8 @@ const version = hash.digest("hex").slice(0, 16);
 await Bun.write("public/version.json", JSON.stringify({ version }));
 await Bun.write(
   "public/sw.js",
-  "/* " + version + " */\n" + (await Bun.file("sw.js").text()),
+  "/* " + version + " */\nconst accessScript=" + JSON.stringify(accessScript) +
+    ";\n" + (await Bun.file("sw.js").text()),
 );
-await Bun.write("public/style.css", Bun.file("style.css"));
+const styles = await Promise.all(["style.css", "desktop.css", "passport.css", "install.css"].map(path => Bun.file(path).text()));
+await Bun.write("public/style.css", styles.join("\n"));

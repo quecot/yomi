@@ -1,6 +1,7 @@
 import { hiragana } from "../../src/readings";
 import type { Season } from "./daylight";
-import { active, validMarks, type Line } from "./timing";
+import { active, type Line, type WordMark } from "./timing";
+import { createWordClock, type WordClock } from "./word-clock";
 
 // Kana lyrics often have no spaces. Accept particles and common compounds,
 // but don't read e.g. はるか, なつかしい or あきらめる as seasons.
@@ -110,45 +111,72 @@ export function songSeason(title: string, lyrics = ""): Season | undefined {
 export type SeasonPlan = {
   base?: Season;
   changes: { ms: number; season: Season }[];
+  // Additional display boundaries, keyed by lyric row. Never saved to LRC.
+  pulses?: Map<number, WordMark[]>;
 };
+
+// The clock uses UTF-16 offsets in the untrimmed source. NFKC can contract
+// half-width kana and expand ligatures, even within the same line.
+function sourceOffsets(text: string) {
+  const offsets: number[] = [];
+  for (const piece of text.matchAll(/.[\p{M}ﾞﾟ]*/gsu)) {
+    const size = normalize(piece[0]).length;
+    for (let i = 0; i < size; i++) offsets.push(piece.index);
+  }
+  return offsets;
+}
 
 export function planSeasons(
   title: string,
-  rows: Line[],
+  rows: readonly Line[],
   timed: boolean,
+  duration?: number,
 ): SeasonPlan {
   const base = infer(title);
   if (timed) {
-    const cues = new Map<number, Season | null>();
+    const cues = new Map<number, { season: Season; row: number; at: number } | null>();
+    let clock: WordClock | undefined;
     for (const [i, row] of rows.entries()) {
       const text = clean(row.text);
-      const marks =
-        row.marks &&
-        validMarks(row.marks, row.ms, row.text.length, rows[i + 1]?.ms)
-          ? row.marks
-          : undefined;
+      const until = rows[i + 1]?.ms ?? duration ?? row.marks?.at(-1)?.ms ?? row.ms;
+      let offsets: number[] | undefined;
+      let onset: ((at: number) => number) | undefined;
       for (const season of seasons) {
         for (const match of text.matchAll(clues[season].name)) {
-          // NFKC can contract half-width kana before the named season.
-          const mark = marks?.findLast((m) => {
-            const at =
-              text.length === row.text.length
-                ? m.at
-                : normalize(row.text.slice(0, m.at)).length;
-            return at <= match.index;
-          });
-          const ms = mark?.ms ?? row.ms;
+          // Share the pulse's exact syllable anchors, interpolation and local
+          // cadence. Build the clock only for songs with explicit seasons.
+          clock ??= createWordClock(rows);
+          onset ??= clock(i, until).onset;
+          if (text !== row.text) offsets ??= sourceOffsets(row.text);
+          const at = offsets?.[match.index] ?? match.index;
+          const ms = onset(at);
           // Two names at the same instant give no reliable change point.
-          cues.set(ms, cues.has(ms) && cues.get(ms) !== season ? null : season);
+          if (!cues.has(ms)) cues.set(ms, { season, row: i, at });
+          else if (cues.get(ms)?.season !== season) cues.set(ms, null);
         }
       }
     }
     const changes: SeasonPlan["changes"] = [];
-    for (const [ms, season] of [...cues].sort(([a], [b]) => a - b)) {
-      if (season && season !== changes.at(-1)?.season)
-        changes.push({ ms, season });
+    const pulses = new Map<number, WordMark[]>();
+    for (const [ms, cue] of [...cues].sort(([a], [b]) => a - b)) {
+      if (!cue || cue.season === changes.at(-1)?.season) continue;
+      const { season, row, at } = cue;
+      changes.push({ ms, season });
+      // Only add a missing word edge on a real transition. Preserve the
+      // original group when it already begins at the sung syllable.
+      const line = rows[row];
+      if (
+        (changes.length === 1 && season === base) ||
+        !at || ms <= line.ms ||
+        ms >= (rows[row + 1]?.ms ?? duration ?? line.marks?.at(-1)?.ms ?? line.ms) ||
+        line.marks?.some((mark) => mark.at === at || mark.ms === ms)
+      ) continue;
+      const extra = pulses.get(row) ?? [];
+      extra.push({ at, ms });
+      pulses.set(row, extra);
     }
-    if (changes.length >= 2) return { base, changes };
+    if (changes.length >= 2)
+      return pulses.size ? { base, changes, pulses } : { base, changes };
   }
   return {
     base: base ?? infer(rows.map((r) => r.text).join("\n")),
@@ -156,6 +184,6 @@ export function planSeasons(
   };
 }
 
-export function seasonAt(plan: SeasonPlan, ms: number): Season | undefined {
-  return plan.changes[active(plan.changes, ms)]?.season ?? plan.base;
+export function seasonAt(plan: SeasonPlan, ms: number, override?: Season | null): Season | undefined {
+  return override ?? plan.changes[active(plan.changes, ms)]?.season ?? plan.base;
 }

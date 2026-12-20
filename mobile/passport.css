@@ -1,0 +1,302 @@
+/* Pasaporte lives in the existing library sheet. */
+#open-passport {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 15px;
+  min-height: 64px;
+  background: #d9fe7510;
+  text-align: left;
+}
+#open-passport svg:first-child {
+  color: var(--lime);
+  width: 30px;
+  height: 30px;
+}
+#open-passport svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  width: 18px;
+}
+#passport-summary {
+  /* Keep the name and the actions in place during the first sync. */
+  min-height: 16px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  margin-top: 3px;
+}
+#passport,
+#passenger {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+#passport-counts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 3px 16px;
+  font-size: clamp(13px, 4.25cqw, 16px);
+  color: var(--muted);
+}
+#passport-counts strong {
+  color: var(--text);
+  font-weight: 650;
+}
+#passport-today {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 16px 3px 0;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 13px;
+  color: var(--muted);
+}
+#passenger-grid,
+#designs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 6px;
+  row-gap: 10px;
+}
+#passenger-grid button,
+#designs button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 0;
+  border-radius: 12px;
+}
+#passenger-grid canvas,
+#designs canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+#passenger-grid button span {
+  display: flex;
+  gap: 3px;
+}
+#passenger-grid i {
+  border-radius: 50%;
+  width: 4px;
+  height: 4px;
+  background: #ffffff28;
+}
+#passenger-grid i.found {
+  background: var(--lime);
+}
+#passport-empty,
+#passport-status,
+.passenger-info {
+  text-align: center;
+  text-wrap: balance;
+}
+#passport-empty,
+#passport-status {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 16px;
+}
+#passenger-face {
+  display: block;
+  width: min(100%, 334px, 46dvh);
+  height: auto;
+  margin: 0 auto 10px;
+}
+#design-name {
+  margin: 0;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  font-size: 23px;
+  line-height: 1.16;
+}
+#design-count {
+  font-size: 14px;
+}
+#designs {
+  margin: 20px auto;
+  max-width: 390px;
+  gap: 5px;
+}
+#designs[data-count="6"] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+#designs button {
+  padding: 5px 2px;
+}
+#designs button[aria-pressed="true"] {
+  background: #d9fe751a;
+  box-shadow: inset 0 0 0 2px var(--lime);
+}
+@container (max-width: 288px) {
+  #designs[data-count="6"] {
+    gap: 3px;
+  }
+}
+@container (max-width: 278px) {
+  #designs[data-count="6"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 80%;
+  }
+}
+@media (hover: hover) {
+  #passenger-grid button:hover,
+  #designs button:not([aria-pressed="true"]):hover {
+    background: #ffffff0b;
+  }
+}
+#first-trip {
+  --stub: clamp(78px, 26%, 105px);
+  max-width: 425px;
+  margin-inline: auto;
+}
+#rail-ticket,
+#blank-ticket {
+  border-radius: 12px;
+  min-height: 122px;
+  overflow: hidden;
+}
+#rail-ticket {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--stub);
+  background:
+    linear-gradient(120deg, #ffffff25, transparent 42%, #42280007), var(--paper);
+  box-shadow: inset 0 1px #ffffff66;
+  color: #152630;
+  mask:
+    radial-gradient(
+        circle at calc(100% - var(--stub)) 0,
+        transparent 6px,
+        black 6.7px
+      )
+      top / 100% 51% no-repeat,
+    radial-gradient(
+        circle at calc(100% - var(--stub)) 100%,
+        transparent 6px,
+        black 6.7px
+      )
+      bottom / 100% 51% no-repeat;
+}
+#ticket-grain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ticket-song {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 18px clamp(13px, 5cqw, 22px);
+}
+#trip-title,
+#trip-artist {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  text-wrap: pretty;
+}
+#trip-title {
+  font-size: clamp(19px, 6cqw, 23px);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.22;
+}
+#trip-artist {
+  font-size: 15px;
+  margin-top: 5px;
+  opacity: 0.82;
+}
+#trip-artist:empty {
+  display: none;
+}
+.ticket-stub {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-left: 1.5px dashed #15263047;
+  flex-direction: column;
+  padding-block: 14px;
+}
+#trip-stamp {
+  display: block;
+  width: min(70%, 66px);
+  height: auto;
+}
+#trip-date {
+  font:
+    600 clamp(11px, 3.4cqw, 13px) ui-monospace,
+    "SFMono-Regular",
+    monospace;
+}
+#blank-ticket {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  text-wrap: balance;
+  gap: 8px;
+  background: #ffffff04;
+  border: 1px dashed #ffffff30;
+  font-size: 14px;
+  color: var(--muted);
+}
+#blank-ticket svg {
+  width: 31px;
+  height: 26px;
+}
+#seasonal-hint strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+#seasonal-dates[data-active] {
+  color: var(--lime);
+}
+/* The calendar is lime in the grid while the seasonal design is available. */
+#passport-today,
+#passenger-grid button[data-today] {
+  --calendar: var(--lime);
+}
+#passenger-grid button[data-today],
+#designs button[data-seasonal] {
+  position: relative;
+}
+#passenger-grid button[data-today]::after,
+#designs button[data-seasonal]::after {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+}
+#passport-today::before,
+#passenger-grid button[data-today]::after,
+#designs button[data-seasonal]::after {
+  content: "";
+  flex: none;
+  color: var(--calendar, #ced1d5);
+  width: 11px;
+  height: 10px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: linear-gradient(currentColor 3px, transparent 3px),
+    radial-gradient(circle at 50% 64%, currentColor 1.25px, transparent 1.5px) #24272b;
+  box-shadow: 0 0 0 1.5px #24272b;
+  pointer-events: none;
+}

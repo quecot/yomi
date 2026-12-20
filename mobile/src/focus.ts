@@ -48,6 +48,7 @@ export function lyricFocus(
     scroller.tabIndex = row ? -1 : 0;
   }
   function sync() {
+    if (lines.inert) return select(null);
     select(
       lines.querySelector<HTMLElement>('.active[role="button"]') ??
         lines.querySelector<HTMLElement>('[role="button"]'),
@@ -81,6 +82,7 @@ export function lyricFocus(
     clear: () => select(null),
     sync: () => {
       if (
+        lines.inert ||
         !lines.contains(lines.ownerDocument.activeElement) ||
         lines.ownerDocument.documentElement.hasAttribute("data-pointer")
       )

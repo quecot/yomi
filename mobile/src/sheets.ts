@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+import type { Message } from "./locales/catalog";
 export function sheets(sheet: HTMLDialogElement) {
   const el = (id: string) => document.getElementById(id)!;
   const panels = el("panels"),
@@ -9,6 +11,38 @@ export function sheets(sheet: HTMLDialogElement) {
   const stack: { id: string; scroll: number; focus: HTMLElement | null }[] = [];
   let dirty: () => boolean = () => false,
     pending = false;
+  // Keep only the current wording of each dynamic field. Detached result
+  // rows can be collected, and cached or stacked panels stay translated.
+  const bindings = new WeakMap<Element, () => void>();
+  function bind(node: Element, update?: () => void) {
+    if (update) {
+      bindings.set(node, update);
+      update();
+    } else bindings.delete(node);
+  }
+  function label(
+    target: string | Element,
+    message?: Message,
+    params?: Parameters<typeof t>[1],
+  ) {
+    const node = typeof target === "string" ? el(target) : target;
+    if (!message) {
+      bindings.delete(node);
+      node.textContent = "";
+      return;
+    }
+    bind(node, () => {
+      node.textContent = t(message, params);
+    });
+  }
+  function relabel() {
+    const scroll = panels.scrollTop;
+    for (const node of sheet.querySelectorAll("*")) bindings.get(node)?.();
+    if (sheet.open && current) {
+      title.textContent = el(current).querySelector("h2")?.textContent || "";
+      panels.scrollTop = scroll;
+    }
+  }
   function viewport() {
     const v = window.visualViewport;
     sheet.style.setProperty(
@@ -88,14 +122,14 @@ export function sheets(sheet: HTMLDialogElement) {
     else finish();
   }
   function confirm(
-    question: string,
+    question: Message,
     subject: string,
-    action: string,
+    action: Message,
     run: () => void,
   ) {
-    el("question").textContent = question;
+    label("question", question);
     el("subject").textContent = subject;
-    el("accept").textContent = action;
+    label("accept", action);
     el("accept").onclick = () => {
       back();
       run();
@@ -161,6 +195,9 @@ export function sheets(sheet: HTMLDialogElement) {
     if (e.type === "pointerup" && dy > 85) dismiss(true);
   };
   return {
+    bind,
+    label,
+    relabel,
     show,
     finish,
     back,

@@ -29,7 +29,7 @@ The placeholder domain is sufficient for checks. The command checks both TypeScr
 - [ ] On an installed iPhone PWA, test the three views on a wrapped verse. Check that tapping a reading seeks and an empty space only switches views. Pause, skip, resume and test the reload prompt.
 - [ ] Save a manual lyric and an instrumental flag on one device. Confirm both reach another signed-in device. Test a track with no matching lyric.
 - [ ] Review the data sent to lyric, timing and audio providers. Confirm the intended use and redistribution rights for music, artwork, lyrics, branding and dependencies. Check that both builds include the [MIT license](../LICENSE) and the third-party notices.
-- [ ] Check the staged files and archives for secrets, personal domains, real account data, local Wrangler state and private recordings. Keep all of these out of the release.
+- [ ] Check the staged files and archives for secrets, private deployment hostnames, real account data, local Wrangler state, timing datasets and private recordings. The public portfolio link in Credits is intentional.
 - [ ] Once approved, tag the verified commit, attach the ZIP and checksum, and link the setup guides. Review repository visibility separately.
 
 ## Demo assets

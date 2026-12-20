@@ -1,17 +1,19 @@
 import { hasKanji } from "../src/readings";
 import { providerHeaders as headers } from "./generated/site";
+import { withWordSync } from "./lyricsfile";
 
 // LRCLIB commonly separates the time and the verse with a space. Strip it
 // at the provider boundary, including for clients still running an older UI.
 // Kanji correction keys include the original line and its token positions,
 // so the player trims those lines only when drawing them.
-export function lrclibLrc(raw: string | null) {
+export function lrclibLrc(raw: string | null, lyricsfile?: unknown) {
   if (!raw) return raw;
-  return raw.replace(
+  const clean = raw.replace(
     /^((?:\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\])+)(.+)$/gm,
     (line, stamps: string, text: string) =>
       hasKanji(text) ? line : stamps + text.trim(),
   );
+  return withWordSync(clean, lyricsfile);
 }
 
 // Only receive song metadata. No token, lyric draft or arbitrary URL is forwarded.

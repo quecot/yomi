@@ -1,16 +1,25 @@
+import { t, sourceLabel, seconds, localize } from "./i18n";
+import { watchInstall } from "./install";
 import { trackInput, lyricFocus } from "./focus";
 import { lyricTap } from "./lyric-tap";
 import { keepScreenOn } from "./screen";
 import { playbackChannel, type Snapshot } from "./live";
+import { readingSync } from "./reading-sync";
+import { passport } from "./passport";
+import type { ReadingState } from "./reading-state";
 import { sheets } from "./sheets";
 import { createScrubber } from "./scrub";
 import { playbackDrawer } from "./playback-drawer";
 import { interludes } from "./interludes";
 import { phrasing } from "./phrasing";
+import { bestReference } from "./references";
+import { remapMarks } from "./remap-marks";
+import { wordEffectSetting } from "./word-effect-setting";
 import { isRestMarker } from "./rests";
-import { transcriptInfo } from "./transcript";
+import { transcriptEdits, transcriptImport } from "./transcript";
 import { katakanaPlan, katakanaSegments, readingSpans } from "./katakana";
 import { journeyView, type LyricView } from "./journey-view";
+import { ticketFor } from "./carriage";
 import { turntableView } from "./turntable";
 import {
   isSeason,
@@ -31,6 +40,7 @@ import {
 import {
   active,
   parseLrc,
+  validMarks,
   sample,
   bestMatch,
   instrumentalMatch,
@@ -45,24 +55,39 @@ import {
 import { hasKanji, hiragana, type Segment } from "../../src/readings";
 declare const KANA_URL: string;
 declare const ENGLISH_URL: string;
+declare const WORD_EFFECTS_URL: string;
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
 const sheet = el("sheet") as HTMLDialogElement;
 const lines = el("lines"),
   scroller = el("scroll");
+localize(refreshLanguage);
 trackInput(document);
 const verseFocus = lyricFocus(lines, scroller, () => follow(false));
 const breaks = interludes(lines);
 const accents = phrasing();
+const wordEffects = wordEffectSetting(
+  input("word-effects"),
+  scroller,
+  () => import(WORD_EFFECTS_URL),
+  toast,
+);
 let waiting: HTMLElement | undefined;
 let landscape: ReturnType<typeof journeyView> | undefined;
-let lyricView: LyricView =
-  localStorage.getItem("lyric-background") === "off" ? "plain" : "both";
+const storedView = localStorage.getItem("lyric-background");
+let lyricView: LyricView = storedView === "off" ? "plain"
+  : storedView === "scenery" ? "scenery" : "both";
 let seasons: SeasonPlan = { changes: [] };
 let seasonOverride: Season | null = null;
 let seasonWrite = 0;
 const seasonPicker = el("season") as HTMLSelectElement;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+// Keep these breakpoints aligned with desktop.css. A rotated phone uses
+// the same mounted player and scroller, with a more compact deck.
+const desktop = matchMedia(
+  "(min-width: 900px) and (min-height: 480px) and (pointer: fine), " +
+  "(orientation: landscape) and (min-width: 540px) and (max-height: 600px) and (pointer: coarse)",
+);
 const record = turntableView(el("turntable") as HTMLCanvasElement);
 const drawer = playbackDrawer(el("controls-toggle"), reduced, () => center(true));
 const click = (id: string, fn: () => void) => (el(id).onclick = fn);
@@ -72,7 +97,7 @@ function tools(open: boolean) {
   toggleTools.setAttribute("aria-expanded", String(open));
   toggleTools.setAttribute(
     "aria-label",
-    open ? "Ocultar herramientas" : "Mostrar herramientas",
+    open ? t("Ocultar herramientas") : t("Mostrar herramientas"),
   );
 }
 toggleTools.onclick = () => tools(!!el("tools").hidden);
@@ -80,6 +105,7 @@ document.addEventListener(
   "pointerdown",
   (e) => {
     if (
+      !desktop.matches &&
       !el("tools").hidden &&
       !sheet.open &&
       !toggleTools.parentElement!.contains(e.target as Node)
@@ -89,7 +115,7 @@ document.addEventListener(
   true,
 );
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || sheet.open || el("tools").hidden) return;
+  if (desktop.matches || e.key !== "Escape" || sheet.open || el("tools").hidden) return;
   tools(false);
   toggleTools.focus({ preventScroll: true });
 });
@@ -116,6 +142,7 @@ let katakana = localStorage.getItem("katakana") === "on";
 let englishWorker: Worker | undefined;
 let phonetics: Segment[][] | undefined;
 let trackRevision = -1,
+  playbackPass = 0,
   stateRequest = -1,
   saving = 0;
 const cache = new Map<
@@ -130,17 +157,17 @@ function toast(text: string) {
 }
 const modal = sheets(sheet),
   show = modal.show;
-const markText = el("mark-instrumental").textContent!;
+const album = passport(sheet, modal, reduced, body => api("passport", body));
 click("authorize", () => show("permission"));
 const callbackAddress = el("copy").textContent!;
 click("copy", async () => {
   try {
     await navigator.clipboard.writeText(callbackAddress);
-    el("copy").textContent = "Dirección copiada";
-    setTimeout(
-      () => (el("copy").textContent = callbackAddress),
-      2000,
-    );
+    modal.label("copy", "Dirección copiada");
+    setTimeout(() => {
+      modal.bind(el("copy"));
+      el("copy").textContent = callbackAddress;
+    }, 2000);
   } catch {}
 });
 for (const id of ["link", "connect"]) click(id, () => show("setup"));
@@ -148,13 +175,24 @@ function updateSeasonPicker() {
   seasonPicker.value = seasonOverride ?? "";
   el("season-note").textContent =
     !seasonOverride && seasons.changes.length
-      ? "Cambia con la letra"
-      : "Solo para esta canción";
+      ? t("Cambia con la letra")
+      : t("Solo para esta canción");
+}
+function scheduleAccents(source?: readonly Line[]) {
+  accents.schedule(source, seasonOverride ? undefined : seasons.pulses);
+}
+function refreshSeasonPulses(previous: Season | null) {
+  if (!track || !timed || estimatedLabel || !seasons.pulses || !!previous === !!seasonOverride)
+    return;
+  wordEffects.reset();
+  scheduleAccents(rows);
+  for (const i of seasons.pulses.keys())
+    accents.prepare(lines.children[i], rows[i], rows[i + 1]?.ms ?? track.duration);
 }
 async function changeSeason(song: Song) {
   if (song.id !== onlineSong()?.id) {
     modal.finish();
-    toast("Ha cambiado la canción");
+    toast(t("Ha cambiado la canción"));
     return;
   }
   const value = seasonPicker.value;
@@ -163,6 +201,7 @@ async function changeSeason(song: Song) {
   const previous = seasonOverride;
   seasonPicker.disabled = true;
   seasonOverride = season;
+  refreshSeasonPulses(previous);
   modal.finish();
   paint(false);
   try {
@@ -171,16 +210,17 @@ async function changeSeason(song: Song) {
   } catch {
     if (song.id === onlineSong()?.id) {
       seasonOverride = previous;
+      refreshSeasonPulses(season);
       paint(false);
     }
-    toast("No se pudo guardar la estación. Vuelve a intentarlo.");
+    toast(t("No se pudo guardar la estación. Vuelve a intentarlo."));
   } finally {
     seasonWrite++;
     seasonPicker.disabled = false;
     if (modal.active() === "prefs") updateSeasonPicker();
   }
 }
-click("settings", () => {
+function refreshSettings() {
   const song = onlineSong();
   el("season-setting").hidden = !song;
   updateSeasonPicker();
@@ -188,7 +228,7 @@ click("settings", () => {
   const mark = el("mark-instrumental") as HTMLButtonElement;
   const instrumental = noLyrics;
   mark.hidden = !song;
-  mark.textContent = instrumental ? "Quitar la marca «Sin letra»" : markText;
+  mark.textContent = instrumental ? t("Quitar la marca «Sin letra»") : t("Marcar como «Sin letra»");
   if (instrumental) mark.setAttribute("aria-describedby", "scene-detail");
   else mark.removeAttribute("aria-describedby");
   mark.onclick = () => {
@@ -201,6 +241,36 @@ click("settings", () => {
   el("connect").hidden = connected;
   el("disconnect").hidden = !connected;
   el("edit").hidden = !furigana || !lines.querySelector("ruby:not(.phonetic)");
+}
+// Re-label the mounted controls in place. Changing language must not seek,
+// restart the scene or run any song, translation or lyric lookup again.
+function refreshLanguage() {
+  tools(!el("tools").hidden);
+  drawer.relabel();
+  scrubber.relabel();
+  wordEffects.relabel();
+  album.relabel();
+  landscape?.relabel();
+  updatePlay();
+  viewButton();
+  el("offset").innerText = seconds(offset);
+  if (shown) {
+    label(estimatedLabel);
+    bookmark(savedEntry);
+    scroller.setAttribute("aria-label", lines.inert ? t("Mostrar la letra") : t("Letra"));
+  } else if (noLyrics) scroller.setAttribute("aria-label", t("Instrumental"));
+  else if (landscape) scroller.setAttribute("aria-label", t("Buscando letra"));
+  relabelEmpty?.();
+  if (!el("initial").hidden && failures)
+    el("initial").textContent = t("No se pudo consultar Spotify. Reintentando…");
+  if (modal.active() === "prefs") refreshSettings();
+  if (input("kana").validity.customError)
+    input("kana").setCustomValidity(t("Usa hiragana"));
+  modal.relabel();
+  center();
+}
+click("settings", () => {
+  refreshSettings();
   show("prefs");
 });
 function key(name: string) {
@@ -208,10 +278,7 @@ function key(name: string) {
 }
 function adjust(delta: number) {
   offset = delta ? Math.max(-30000, Math.min(30000, offset + delta)) : 0;
-  el("offset").innerText =
-    (offset > 0 ? "+" : "") +
-    (offset / 1000).toFixed(1).replace(".", ",") +
-    " s";
+  el("offset").innerText = seconds(offset);
 }
 for (const [id, value] of Object.entries({ minus: -100, plus: 100, offset: 0 }))
   click(id, () => {
@@ -219,9 +286,10 @@ for (const [id, value] of Object.entries({ minus: -100, plus: 100, offset: 0 }))
     localStorage.setItem(key("offset"), String(offset));
   });
 function applyToggle() {
+  wordEffects.reset();
   el("ruby").setAttribute("aria-pressed", String(furigana));
   lines.classList.toggle("no-ruby", !furigana);
-  lines.classList.remove("editing");
+  endReadingEdit();
   if ((furigana || refining) && !parts && typeof Worker !== "undefined")
     annotate();
   center();
@@ -233,6 +301,7 @@ click("ruby", () => {
 });
 input("katakana").checked = katakana;
 input("katakana").onchange = () => {
+  wordEffects.reset();
   katakana = input("katakana").checked;
   localStorage.setItem("katakana", katakana ? "on" : "off");
   if (katakana) readKatakana();
@@ -244,6 +313,12 @@ input("katakana").onchange = () => {
       node.replaceWith(node.firstChild!);
     });
     lines.classList.remove("katakana");
+    // A long ruby can cover more than one measured syllable. Restore the
+    // original boundaries as soon as the phonetic reading is removed.
+    if (timed && track)
+      rows.forEach((line, i) =>
+        accents.prepare(lines.children[i], line, rows[i + 1]?.ms ?? track!.duration),
+      );
     center();
   }
 };
@@ -278,7 +353,7 @@ function readKatakana() {
   const failed = () => {
     englishWorker?.terminate();
     englishWorker = undefined;
-    if (katakana) toast("No se pudo cargar la pronunciación en inglés");
+    if (katakana) toast(t("No se pudo cargar la pronunciación en inglés"));
   };
   try {
     if (!englishWorker) {
@@ -297,13 +372,33 @@ function readKatakana() {
 }
 click("edit", () => {
   modal.finish();
-  if (lyricView === "scenery") cycleView();
   lines.classList.add("editing");
-  toast("Toca el kanji que quieras corregir");
+  if (lyricView === "scenery" && !manual) applyLyricView();
+  toast(t("Toca el kanji que quieras corregir"));
 });
+function endReadingEdit() {
+  if (!lines.classList.contains("editing")) return;
+  lines.classList.remove("editing");
+  if (lyricView === "scenery" && !manual) applyLyricView();
+}
+function readingId() {
+  return String(onlineSong()?.id || savedEntry?.target || savedEntry?.id ||
+    (shown as Entry | undefined)?.target || track?.id || "");
+}
+const corrections = readingSync(
+  localStorage,
+  request => api("readings", request),
+  target => {
+    if (target !== readingId() || !parts) return;
+    draw();
+    refine();
+  },
+  toast,
+);
 function draw() {
   if (!parts && !phonetics) return;
-  const fixes = JSON.parse(localStorage.getItem(key("readings")) || "{}");
+  wordEffects.reset();
+  const fixes = corrections.get(readingId());
   for (const [i, { text }] of rows.entries()) {
     const node = lines.children[i];
     const spans = readingSpans(parts?.[i], phonetics?.[i]);
@@ -329,21 +424,20 @@ function draw() {
       rt.innerText = fixes[token] ?? s.reading ?? "";
       const editReading = () => {
         if (!furigana) return;
-        lines.classList.remove("editing");
-        const song = track?.id;
+        endReadingEdit();
+        const song = readingId();
         el("word").innerText = s.text;
         input("kana").value = rt.textContent || "";
         const save = (value: string) => {
-          if (track?.id !== song) {
+          if (readingId() !== song) {
             modal.finish();
             return;
           }
-          if (value) fixes[token] = value;
-          else delete fixes[token];
-          localStorage.setItem(key("readings"), JSON.stringify(fixes));
+          if (!corrections.edit(song, token, value || null)) {
+            toast(t("No se pudo guardar la lectura"));
+            return;
+          }
           modal.finish();
-          draw();
-          refine();
         };
         input("kana").setCustomValidity("");
         input("kana").oninput = () => input("kana").setCustomValidity("");
@@ -351,7 +445,7 @@ function draw() {
           e.preventDefault();
           const v = hiragana(input("kana").value.trim());
           if (v && !/^[\p{Script=Hiragana}ー]+$/u.test(v)) {
-            input("kana").setCustomValidity("Usa hiragana");
+            input("kana").setCustomValidity(t("Usa hiragana"));
             input("kana").reportValidity();
             return;
           }
@@ -419,7 +513,7 @@ function annotate(reference?: string[]) {
         return;
       }
       if (data.error) {
-        toast("No se pudo leer el japonés");
+        toast(t("No se pudo leer el japonés"));
         return;
       }
       parts = data.result;
@@ -429,7 +523,7 @@ function annotate(reference?: string[]) {
     worker.onerror = () => {
       worker?.terminate();
       worker = undefined;
-      toast("No se pudo cargar el diccionario");
+      toast(t("No se pudo cargar el diccionario"));
     };
   }
   worker.postMessage({
@@ -445,7 +539,7 @@ function center(smooth = false) {
     scroller.scrollTop +
     row.getBoundingClientRect().top -
     scroller.getBoundingClientRect().top -
-    scroller.clientHeight * 0.35 +
+    scroller.clientHeight * (desktop.matches ? 0.44 : 0.35) +
     row.clientHeight * 0.25;
   scroller.scrollTo({
     top: Math.max(0, top),
@@ -461,23 +555,31 @@ function follow(value: boolean) {
 for (const type of ["touchmove", "wheel"])
   scroller.addEventListener(type, () => follow(false), { passive: true });
 click("follow", () => follow(true));
-window.addEventListener("resize", () => center());
+window.addEventListener("resize", () => {
+  wordEffects.reset();
+  center();
+});
 function endJourney(fade = false) {
   landscape?.dispose(fade);
   landscape = undefined;
 }
+let relabelEmpty: (() => void) | undefined;
 function clearLines() {
+  relabelEmpty = undefined;
+  wordEffects.reset();
   lines.inert = false;
   scroller.setAttribute("role", "region");
   scroller.tabIndex = 0;
-  scroller.setAttribute("aria-label", "Letra");
+  scroller.setAttribute("aria-label", t("Letra"));
   el("source").hidden = false;
   breaks.reset();
   accents.update(undefined, 0);
+  accents.schedule();
   waiting = undefined;
   seasons = { changes: [] };
   delete lines.dataset.season;
   shown = undefined;
+  el("lyric-view").hidden = true;
   noLyrics = false;
   bookmark();
   ++revision;
@@ -501,39 +603,48 @@ function info(text: string) {
   p.className = "info";
   p.innerText = text;
   lines.append(p);
-  el("source").innerText = "Buscar letra";
+  el("source").innerText = t("Buscar letra");
 }
 let ignoreTapUntil = 0;
 lines.oncontextmenu = (e) => e.preventDefault();
+function viewButton() {
+  const button = el("lyric-view");
+  button.hidden = !desktop.matches || !shown || manual;
+  if (button.hidden) return;
+  button.title = lyricView === "both" ? t("Ocultar el fondo")
+    : lyricView === "plain" ? t("Ver solo el paisaje") : t("Volver a la letra");
+  button.setAttribute("aria-label", button.title);
+  button.dataset.view = lyricView;
+}
 function applyLyricView() {
-  const scenery = lyricView === "scenery";
-  landscape?.lyrics(lyricView);
+  wordEffects.reset();
+  viewButton();
+  const view = lyricView === "scenery" && lines.classList.contains("editing") ? "both" : lyricView;
+  const scenery = view === "scenery";
+  landscape?.lyrics(view);
   lines.inert = scenery;
+  verseFocus.sync();
   el("source").hidden = scenery;
   scroller.setAttribute("role", scenery ? "button" : "region");
-  scroller.setAttribute("aria-label", scenery ? "Mostrar la letra" : "Letra");
+  scroller.setAttribute("aria-label", scenery ? t("Mostrar la letra") : t("Letra"));
   if (scenery && !following) follow(true);
 }
 function cycleView() {
   lyricView =
     lyricView === "both" ? "plain" : lyricView === "plain" ? "scenery" : "both";
-  // Plain lyrics are a reading preference. A scenic interlude ends with
-  // the track, so a new song can never look accidentally instrumental.
-  localStorage.setItem("lyric-background", lyricView === "plain" ? "off" : "on");
+  // Keep older on/off preferences. A train-only view is independent of
+  // whether the recording itself is marked as instrumental.
+  localStorage.setItem("lyric-background",
+    lyricView === "plain" ? "off" : lyricView === "scenery" ? "scenery" : "on");
   applyLyricView();
   paint(true);
 }
-lyricTap(
-  scroller,
-  () =>
-    !!landscape &&
-    !!shown &&
-    !manual &&
-    !sheet.open &&
-    performance.now() >= ignoreTapUntil &&
-    !lines.classList.contains("editing"),
-  cycleView,
-);
+function canCycleView() {
+  return !!landscape && !!shown && !manual && !sheet.open &&
+    performance.now() >= ignoreTapUntil && !lines.classList.contains("editing");
+}
+lyricTap(scroller, canCycleView, cycleView);
+click("lyric-view", () => { if (canCycleView()) cycleView(); });
 scroller.addEventListener("keydown", (e) => {
   if (
     lines.inert &&
@@ -552,24 +663,24 @@ type Refinement = {
 };
 let refining: Refinement | undefined;
 function spoken(lines: Segment[][], useCorrections = false) {
-  const corrections = useCorrections
-    ? JSON.parse(localStorage.getItem(key("readings")) || "{}")
-    : null;
+  const fixes = useCorrections ? corrections.get(readingId()) : null;
   return lines.map((segments, i) =>
     segments
       .map(
         (s, j) =>
-          corrections?.[JSON.stringify([rows[i].text, j, s.text])] ??
+          fixes?.[JSON.stringify([rows[i].text, j, s.text])] ??
           s.reading ??
           s.text,
       )
       .join(""),
   );
 }
+let estimatedLabel = false;
 function label(estimated: boolean) {
+  estimatedLabel = estimated;
   el("source").innerText =
-    (sourceName === "Estimada" ? "Personal" : sourceName) +
-    (timed ? (estimated ? " · Aproximada" : " · Sincronizada") : "");
+    sourceLabel(sourceName === "Estimada" ? "Personal" : sourceName) +
+    (timed ? " · " + (estimated ? t("Aproximada") : t("Sincronizada")) : "");
 }
 function refine() {
   if (!track || !refining || manual) return;
@@ -585,13 +696,15 @@ function refine() {
   )
     return;
   // Keep the live nodes and the same objects captured by tap-to-seek.
+  wordEffects.reset();
+  seasons = planSeasons(track.title, p.rows, timed, track.duration);
+  scheduleAccents(p.estimated ? undefined : p.rows);
   p.rows.forEach((l, i) => {
     rows[i].ms = l.ms;
     rows[i].marks = l.marks;
     accents.prepare(lines.children[i], l, p.rows[i + 1]?.ms ?? track!.duration);
   });
-  breaks.schedule(rows, track.duration, p.estimated);
-  seasons = planSeasons(track.title, rows, timed);
+  breaks.schedule(rows, track.duration, p.estimated, p.estimated ? parseLrc(refining.raw) : undefined);
   refining.matched = p.matched;
   label(p.estimated);
   if (!p.estimated) refining = undefined;
@@ -653,15 +766,24 @@ function cloudTiming(song: Song, data: Lyrics, source: string) {
       return;
     }
     if (!t.rests.length && !t.reprises?.length && !t.words?.length) {
-      rows.forEach((l, i) => (l.ms = t.starts[i]));
-      seasons = planSeasons(song.title, rows, timed);
-      refining = undefined;
-      breaks.schedule(
-        rows,
-        song.duration,
-        (t.matched ?? rows.length) < rows.length,
+      wordEffects.reset();
+      const approximate = (t.matched ?? rows.length) < rows.length;
+      rows.forEach((line, i) => {
+        const ms = t.starts[i];
+        const marks = Math.abs(line.ms - ms) <= 500
+          ? remapMarks(line, { text: line.text, ms }) : undefined;
+        line.ms = ms;
+        line.marks = marks && validMarks(marks, ms, line.text.length, t.starts[i + 1] ?? song.duration)
+          ? marks : undefined;
+      });
+      seasons = planSeasons(song.title, rows, timed, song.duration);
+      scheduleAccents(approximate ? undefined : rows);
+      rows.forEach((line, i) =>
+        accents.prepare(lines.children[i], line, rows[i + 1]?.ms ?? song.duration),
       );
-      label((t.matched ?? rows.length) < rows.length);
+      refining = undefined;
+      breaks.schedule(rows, song.duration, approximate);
+      label(approximate);
       cache.set(song.id, { ...data, timing: t, source, trackRevision });
       return;
     }
@@ -686,6 +808,25 @@ function cloudTiming(song: Song, data: Lyrics, source: string) {
   }
   void check();
 }
+async function improveTiming(song: Song, data: Lyrics, source: string, anchored: boolean) {
+  const pending = refining;
+  if (!pending || rows.length < 2) return;
+  const token = revision;
+  if (source === "Personal" || source === "Estimada" || (data as Entry).target === song.id) {
+    let reference = bestReference(song, suggestions, pending.raw);
+    if (!reference) {
+      const results = await findReferences(song, token);
+      if (token !== revision || song.id !== track?.id || pending !== refining) return;
+      suggestions = results;
+      reference = bestReference(song, results, pending.raw);
+    }
+    if (reference) useReference(reference);
+  }
+  // Complete local matches need no extra job. Never let a replacement
+  // clock overwrite even a single timestamp supplied by the listener.
+  if (!anchored && pending === refining && !manual && token === revision)
+    cloudTiming(song, data, source);
+}
 function render(data: Lyrics, source = "LRCLIB") {
   clearLines();
   shown = data;
@@ -706,20 +847,20 @@ function render(data: Lyrics, source = "LRCLIB") {
     : parsed.length
       ? parsed
       : raw.split(/\r?\n/).map((text) => ({ text, ms: 0 }));
-  seasons = planSeasons(track?.title || data.title, rows, timed);
+  seasons = planSeasons(track?.title || data.title, rows, timed, track?.duration);
   const season = applySeason(position());
   if (track && !manual) {
     getLandscape().vocals(track.id, season);
     applyLyricView();
   } else endJourney();
-  label(
-    !!aligned?.estimated ||
-      (source === "Estimada" && !data.plain && !data.timing),
-  );
+  const approximate = !!aligned?.estimated ||
+    (source === "Estimada" && !data.plain && !data.timing);
+  label(approximate);
   if (aligned?.estimated && track && timed && !data.timing) {
     refining = { raw, reference: "", matched: aligned.matched };
   }
   lines.classList.toggle("synced", timed);
+  scheduleAccents(timed && !approximate ? rows : undefined);
   for (const [index, line] of rows.entries()) {
     const p = document.createElement("p");
     p.textContent = line.text ? line.text.trim() : "♪";
@@ -751,7 +892,8 @@ function render(data: Lyrics, source = "LRCLIB") {
     breaks.schedule(
       rows,
       track.duration,
-      !!aligned?.estimated && !parsed.length,
+      approximate,
+      aligned?.estimated ? parsed : undefined,
     );
   verseFocus.sync();
   applyToggle();
@@ -759,26 +901,7 @@ function render(data: Lyrics, source = "LRCLIB") {
   if (track && !manual) {
     cache.set(track.id, { ...data, source, trackRevision });
     if (cache.size > 16) cache.delete(cache.keys().next().value!);
-    if (refining && !parsed.length && rows.length >= 2)
-      cloudTiming(track, data, source);
-    if (
-      refining &&
-      !parsed.length &&
-      (source === "Personal" ||
-        source === "Estimada" ||
-        (data as Entry).target === track.id)
-    ) {
-      const song = track,
-        token = revision;
-      const ref = bestMatch(song, suggestions)?.synced;
-      if (ref) useReference(ref);
-      else
-        void findReferences(song, token).then((results) => {
-          if (token !== revision || song.id !== track?.id || !refining) return;
-          suggestions = results;
-          useReference(bestMatch(song, results)?.synced || "");
-        });
-    }
+    if (refining) void improveTiming(track, data, source, !!parsed.length);
   }
 }
 async function api(
@@ -833,6 +956,7 @@ function deferSync() {
 }
 type TrackState = {
   saved: Entry | null;
+  readings?: ReadingState;
   instrumental?: boolean;
   season?: Season;
   trackRevision?: number;
@@ -853,6 +977,7 @@ async function load(song: Song, refresh = false, initial?: TrackState) {
       ));
     if (stateRequest === id) stateRequest = -1;
     if (id !== lookup) return;
+    if (state?.readings) corrections.receive(song.id, state.readings);
     // A pending read must not replace an edit, a newer local save or a different track.
     if (
       refresh &&
@@ -902,34 +1027,75 @@ async function load(song: Song, refresh = false, initial?: TrackState) {
     if (id === lookup) {
       missing();
       const description = lines.querySelector(".info");
-      if (description) description.textContent = "No se pudo consultar LRCLIB";
+      if (description) {
+        const previous = relabelEmpty;
+        relabelEmpty = () => {
+          previous?.();
+          if (!lines.querySelector(".returning"))
+            description.textContent = t("No se pudo consultar LRCLIB");
+        };
+        relabelEmpty();
+      }
     }
   }
 }
 function showPlayer(visible: boolean) {
   if (visible) record.dispose();
-  el("brand").hidden = el("welcome").hidden = visible;
+  el("brand").hidden = visible && !desktop.matches;
+  el("welcome").hidden = visible;
   el("song").hidden = el("player").hidden = !visible;
 }
+function showCover(song: Song) {
+  const link = el("spotify") as HTMLAnchorElement;
+  const cover = el("art") as HTMLImageElement;
+  const large = desktop.matches && song.imageLarge;
+  link.hidden = manual || !song.image;
+  link.style.removeProperty("--cover");
+  cover.onerror = null;
+  if (link.hidden) {
+    link.removeAttribute("href");
+    cover.removeAttribute("src");
+    return;
+  }
+  link.href = "https://open.spotify.com/track/" + song.id;
+  function display(url: string) {
+    cover.src = url;
+    if (desktop.matches)
+      link.style.setProperty("--cover", "url(" + JSON.stringify(cover.src) + ")");
+  }
+  if (desktop.matches) {
+    cover.onerror = () => {
+      if (cover.getAttribute("src") !== song.image) display(song.image);
+      else link.hidden = true;
+    };
+  }
+  display(large || song.image);
+}
+// Keep a single song link, lyric scroller and transport across window sizes.
+function layout() {
+  const wide = desktop.matches;
+  const song = el("song");
+  if (wide) el("player").prepend(song);
+  else if (song.parentElement === el("player")) el("brand").after(song);
+  el("brand").hidden = !wide && !el("player").hidden;
+  toggleTools.hidden = wide;
+  tools(wide);
+  viewButton();
+  drawer.playback(!manual && !wide);
+  if (track) showCover(track);
+  wordEffects.reset();
+  center();
+}
 function present(song: Song) {
-  if (lyricView === "scenery") lyricView = "both";
   scrubber.reset();
   clearSkip();
-  drawer.playback(!manual);
+  drawer.playback(!manual && !desktop.matches);
   el("transport").hidden = manual;
   el("listen").hidden = !manual;
   updatePlay();
   el("title").textContent = el("title").title = song.title;
   el("artist").textContent = el("artist").title = song.artist;
-  const link = el("spotify") as HTMLAnchorElement;
-  link.hidden = manual || !song.image;
-  if (!link.hidden) {
-    link.href = "https://open.spotify.com/track/" + song.id;
-    (el("art") as HTMLImageElement).src = song.image;
-  } else {
-    link.removeAttribute("href");
-    el("art").removeAttribute("src");
-  }
+  showCover(song);
   showPlayer(true);
   el("progress").hidden = manual;
   scrubber.update(position());
@@ -960,7 +1126,7 @@ function openSearch() {
   ++searchID;
   (el("other-search") as HTMLDetailsElement).open = false;
   searchLinks();
-  el("matches").replaceChildren();
+  modal.label("matches");
   if (suggestions.length && !manual) listResults(suggestions, track?.id);
   show("search");
   if (!input("q").value) input("q").focus();
@@ -982,22 +1148,22 @@ function choose(data: Lyrics, source = "LRCLIB") {
   } else if (source === "LRCLIB")
     localStorage.setItem("version:" + track.id, String(data.id));
   render(data, source);
+  if (manual) listenToText(true);
 }
 let searchID = 0;
 el("find").onsubmit = async (e) => {
   e.preventDefault();
   const id = ++searchID,
-    forTrack = track?.id,
-    out = el("matches");
+    forTrack = track?.id;
   input("q").blur();
-  out.innerText = "Buscando…";
+  modal.label("matches", "Buscando…");
   try {
     const all: Lyrics[] = await api("lyrics", { q: input("q").value.trim() });
     if (searchID !== id) return;
     listResults(all, forTrack);
   } catch {
     if (searchID === id)
-      out.innerText = "No se pudo buscar la letra. Vuelve a intentarlo.";
+      modal.label("matches", "No se pudo buscar la letra. Vuelve a intentarlo.");
   }
 };
 input("file").onchange = async () => {
@@ -1006,7 +1172,7 @@ input("file").onchange = async () => {
   input("file").value = "";
   if (file.size > 120000) {
     show("search");
-    el("matches").innerText = "El archivo supera los 120 kB";
+    modal.label("matches", "El archivo supera los 120 kB");
     return;
   }
   const id = track?.id,
@@ -1026,14 +1192,16 @@ function bookmark(entry?: Entry) {
   el("bookmark").setAttribute("aria-pressed", String(!!entry));
   el("bookmark").setAttribute(
     "aria-label",
-    entry ? "Ver letra guardada" : "Guardar letra",
+    entry ? t("Ver letra guardada") : t("Guardar letra"),
   );
 }
 function onlineSong() {
   return manual ? undefined : track;
 }
+const youtubeMetadata = "[re:Yomi YouTube]\n";
 function editable(data: Lyrics, source: string) {
-  return (source === "Personal" && data.plain) || originalText(data, source);
+  const raw = (source === "Personal" && data.plain) || originalText(data, source);
+  return raw.startsWith(youtubeMetadata) ? raw.slice(youtubeMetadata.length) : raw;
 }
 function showEntry(
   text = "",
@@ -1054,43 +1222,64 @@ function showEntry(
   };
   click("more-entry", () => expand(!!el("entry-details").hidden));
   input("name").oninvalid = () => expand(true);
-  el("entry").querySelector("h2")!.textContent = existing
-    ? "Editar letra"
-    : compact
-      ? "Añadir letra"
-      : "Nueva letra";
-  const reference = song
-    ? (sourceName !== "Estimada" && parseLrc(shown?.synced || "").length
-        ? shown?.synced
-        : bestMatch(song, suggestions)?.synced) || ""
-    : "";
+  modal.label(
+    el("entry").querySelector("h2")!,
+    existing ? "Editar letra" : compact ? "Añadir letra" : "Nueva letra",
+  );
+  const selectedReference = song && sourceName !== "Estimada" && parseLrc(shown?.synced || "").length
+    ? shown?.synced : "";
+  // A paste may be the first time we have any text to compare. Avoid
+  // scoring the whole results list on each keystroke in a long song.
+  const referenceFor = (raw: string) => {
+    if (!song) return "";
+    if (selectedReference && (sourceName === "Personal" ||
+        String(shown?.id) === localStorage.getItem("version:" + song.id)))
+      return selectedReference;
+    return bestReference(song, suggestions, raw) || selectedReference || "";
+  };
   input("name").value = existing?.title || song?.title || name;
   input("by").value = existing?.artist || song?.artist || "";
-  input("body").value = text;
-  input("body").placeholder = "Pega aquí la letra";
+  const body = input("body");
+  body.value = text;
+  modal.bind(body);
+  body.placeholder = t("Pega aquí la letra");
   expand(!compact);
   el("attach").hidden = !song;
   input("bind").checked = !!song && (!existing || existing.target === song.id);
-  el("binding").textContent = "Vincular a " + song?.title;
-  el("save-error").innerText = "";
+  if (song) modal.label("binding", "Vincular a {title}", { title: song.title });
+  else modal.label("binding");
+  modal.label("save-error");
   const auto = input("auto");
   auto.checked = existing?.source !== "Texto libre";
-  const body = input("body");
   let pasted = "";
-  let interpolated = false;
+  // The editable preview contains provisional timestamps. Keep the original
+  // caption anchors separate so a later match can improve the other verses.
+  let transcript: ReturnType<typeof transcriptImport> = null;
+  let fromYouTube = !!existing?.plain?.startsWith(youtubeMetadata);
+  function sourceText() {
+    if (transcript?.estimated) {
+      const anchored = transcriptEdits(transcript, body.value);
+      if (anchored) return youtubeMetadata + anchored;
+    }
+    return fromYouTube && parseLrc(body.value).length ? youtubeMetadata + body.value : body.value;
+  }
   el("transcript").hidden = true;
   function adaptPaste() {
-    const converted = transcriptInfo(body.value, song?.duration);
+    const converted = transcriptImport(body.value, song?.duration);
     if (!converted || converted.lrc.length > body.maxLength) return;
     pasted = body.value;
     body.value = converted.lrc;
     body.scrollTop = 0;
-    interpolated = converted.estimated;
-    el("transcript-status").textContent =
-      converted.anchors + " marcas de tiempo";
+    transcript = converted;
+    modal.label(
+      "transcript-status",
+      converted.anchors === 1 ? "1 marca de tiempo" : "{count} marcas de tiempo",
+      { count: converted.anchors },
+    );
     el("transcript").hidden = false;
   }
   if (!existing && text) adaptPaste();
+  let reference = referenceFor(existing ? text : sourceText());
   const initial = () =>
     JSON.stringify([
       input("name").value,
@@ -1111,48 +1300,55 @@ function showEntry(
   const preview = () => {
     const enabled =
       !!song && input("bind").checked && !!input("body").value.trim();
-    el("submit").textContent =
-      compact && input("bind").checked ? "Guardar y usar" : "Guardar";
+    modal.label("submit", compact && input("bind").checked ? "Guardar y usar" : "Guardar");
     el("sync-options").hidden = !enabled;
     if (!enabled) return;
     const body = input("body").value;
-    const p = plan(body, song.duration, reference, {
+    const p = plan(sourceText(), song.duration, reference, {
       ...song,
       timing:
         existing?.target === song.id && body === text
           ? existing.timing
           : undefined,
     });
-    el("method").textContent = !auto.checked
-      ? "Texto libre"
-      : applied
-        ? "Marcas manuales"
-        : interpolated
-          ? "Tiempos de YouTube y versos interpolados"
-          : !p.estimated
-            ? "Tiempos de la letra"
-            : p.matched
-              ? p.matched + " versos coinciden · resto aproximado"
-              : "Tiempos aproximados";
+    modal.label(
+      "method",
+      !auto.checked
+        ? "Texto libre"
+        : applied
+          ? "Marcas manuales"
+          : transcript?.estimated && p.estimated
+            ? "Tiempos de YouTube y versos interpolados"
+            : !p.estimated
+              ? "Tiempos de la letra"
+              : p.matched
+                ? p.matched === 1 ? "1 verso coincide · resto aproximado"
+                  : "{count} versos coinciden · resto aproximado"
+                : "Tiempos aproximados",
+      { count: p.matched },
+    );
     el("mark").hidden = !auto.checked;
   };
   input("body").oninput = (event) => {
-    el("save-error").innerText = "";
+    modal.label("save-error");
     const kind = (event as InputEvent).inputType;
     el("transcript").hidden = true;
     if (kind === "insertFromPaste" || !kind) {
-      interpolated = false;
       adaptPaste();
+      reference = referenceFor(sourceText());
       if (kind === "insertFromPaste" && body.value.trim()) body.blur();
     }
-    if (!body.value.trim()) interpolated = false;
+    if (!body.value.trim()) {
+      fromYouTube = false;
+      transcript = null;
+    }
     applied = false;
     preview();
   };
   click("undo-transcript", () => {
     body.value = pasted;
     body.scrollTop = 0;
-    interpolated = false;
+    transcript = null;
     el("transcript").hidden = true;
     preview();
   });
@@ -1160,7 +1356,7 @@ function showEntry(
   preview();
   click("mark", () => {
     if (!song || onlineSong()?.id !== song.id) {
-      el("save-error").textContent = "Ha cambiado la canción";
+      modal.label("save-error", "Ha cambiado la canción");
       return;
     }
     const verses = plan(input("body").value, song.duration, "", song)
@@ -1170,11 +1366,14 @@ function showEntry(
     marks = [];
     function cue() {
       const n = marks.length;
-      el("count").textContent = n + " de " + verses.length;
+      modal.label("count", "{count} de {total}", { count: n, total: verses.length });
       el("last").textContent = verses[n - 1] || "";
-      el("next").textContent = verses[n] || "Todos los versos marcados";
+      if (verses[n]) {
+        modal.bind(el("next"));
+        el("next").textContent = verses[n];
+      } else modal.label("next", "Todos los versos marcados");
       el("after").textContent = verses[n + 1] || "";
-      el("mark-error").textContent = "";
+      modal.label("mark-error");
       input("beat").disabled = n === verses.length;
       input("undo").disabled = !n;
       input("done").disabled = !n;
@@ -1188,17 +1387,16 @@ function showEntry(
     });
     click("beat", () => {
       if (song.id !== onlineSong()?.id) {
-        el("mark-error").textContent = "Ha cambiado la canción";
+        modal.label("mark-error", "Ha cambiado la canción");
         return;
       }
       if (!track?.playing) {
-        el("mark-error").textContent = "Reanuda la canción en Spotify";
+        modal.label("mark-error", "Reanuda la canción en Spotify");
         return;
       }
       const ms = Math.max(0, Math.round(position() + offset));
       if (ms <= (marks.at(-1) ?? -1)) {
-        el("mark-error").textContent =
-          "Deshaz la marca anterior para volver atrás";
+        modal.label("mark-error", "Deshaz la marca anterior para volver atrás");
         return;
       }
       marks.push(ms);
@@ -1210,7 +1408,8 @@ function showEntry(
     });
     click("done", () => {
       el("transcript").hidden = true;
-      interpolated = false;
+      transcript = null;
+      fromYouTube = false;
       input("body").value = verses
         .map((line, i) => (i < marks.length ? stamp(marks[i]) : "") + line)
         .join("\n");
@@ -1226,14 +1425,24 @@ function showEntry(
   el("save").onsubmit = async (e) => {
     e.preventDefault();
     const bind = song && input("bind").checked;
-    const raw = input("body").value;
+    const raw = auto.checked ? sourceText() : body.value;
     if (/^https?:\/\/\S+$/i.test(raw.trim())) {
-      el("save-error").textContent =
-        "Has pegado un enlace. Copia el texto de la letra y vuelve a pegarlo.";
+      modal.label("save-error", "Has pegado un enlace. Copia el texto de la letra y vuelve a pegarlo.");
       return;
     }
     const sync =
-      bind && auto.checked ? plan(raw, song.duration, reference, song) : null;
+      bind && auto.checked ? plan(raw, song.duration, referenceFor(raw), song) : null;
+    const anchors = auto.checked ? parseLrc(raw) : [];
+    const detached = !bind && anchors.length > 0 && raw.split(/\r?\n/).some(
+      line => line.trim() && !/^\[[a-z]+:/i.test(line.trim()) && !parseLrc(line).length,
+    );
+    // A detached partial LRC still needs every verse for reading offline.
+    // Its generated clock is only a preview, never used for future alignment.
+    const previewLrc = detached
+      ? transcript?.estimated && raw.startsWith(youtubeMetadata)
+        ? body.value
+        : encode(plan(raw, Math.max(existing?.duration ?? 0, anchors.at(-1)!.ms + 30000)).rows)
+      : "";
     const data = {
       id: existing?.id || "",
       title: input("name").value.trim(),
@@ -1242,7 +1451,7 @@ function showEntry(
       duration: song?.duration || 0,
       source: !auto.checked
         ? "Texto libre"
-        : interpolated ||
+        : detached ||
             sync?.estimated ||
             (!editedMarks &&
               existing?.source === "Estimada" &&
@@ -1252,15 +1461,10 @@ function showEntry(
           : "Personal",
       synced: sync?.rows.length
         ? encode(sync.rows)
-        : auto.checked && parseLrc(raw).length
-          ? raw
+        : anchors.length
+          ? previewLrc || raw
           : "",
-      plain:
-        sync?.estimated || (sync?.rows.length && !parseLrc(raw).length)
-          ? raw
-          : sync?.rows.length || (auto.checked && parseLrc(raw).length)
-            ? ""
-            : raw,
+      plain: detached || sync?.estimated || !anchors.length ? raw : "",
       target:
         (bind
           ? song.id
@@ -1269,11 +1473,11 @@ function showEntry(
             : existing?.target) || "",
     };
     if (!raw.trim() || !data.title) {
-      el("save-error").textContent = "Faltan el título o la letra";
+      modal.label("save-error", "Faltan el título o la letra");
       return;
     }
     if (new Blob([JSON.stringify(data)]).size > 175000) {
-      el("save-error").textContent = "La letra es demasiado larga";
+      modal.label("save-error", "La letra es demasiado larga");
       return;
     }
     input("submit").disabled = true;
@@ -1283,14 +1487,13 @@ function showEntry(
       modal.finish();
       if (existing?.target) cache.delete(existing.target);
       if (bind && track?.id !== song.id) {
-        toast("Guardada para " + song.title);
+        toast(t("Guardada para {title}", { title: song.title }));
         return;
       }
       openSaved({ ...data, id, timing }, !!bind);
-      toast("Letra guardada");
+      toast(t("Letra guardada"));
     } catch {
-      el("save-error").innerText =
-        "No se pudo guardar la letra. Inténtalo de nuevo.";
+      modal.label("save-error", "No se pudo guardar la letra. Inténtalo de nuevo.");
     } finally {
       input("submit").disabled = false;
       modal.busy(false);
@@ -1322,7 +1525,7 @@ async function refreshLibrary() {
   const token = ++libraryRequest;
   if (modal.active() !== "saved" || !sheet.open || document.hidden) return;
   const out = el("items");
-  if (libraryRevision < 0) out.textContent = "Cargando…";
+  if (libraryRevision < 0) modal.label(out, "Cargando…");
   try {
     const result = await api("library?since=" + libraryRevision);
     if (token !== libraryRequest || modal.active() !== "saved") return;
@@ -1335,14 +1538,17 @@ async function refreshLibrary() {
       ? (document.activeElement as HTMLElement).dataset.entry
       : undefined;
     const scroll = el("panels").scrollTop;
-    out.textContent = entries.length ? "" : "Aún no hay letras guardadas.";
+    modal.label(out, entries.length ? undefined : "Aún no hay letras guardadas.");
     for (const entry of entries) {
       const b = document.createElement("button"),
         small = document.createElement("small");
       b.className = "row";
       b.dataset.entry = entry.id;
       b.textContent = entry.title;
-      small.textContent = entry.artist || entry.source;
+      if (entry.artist) small.textContent = entry.artist;
+      else modal.bind(small, () => {
+        small.textContent = sourceLabel(entry.source);
+      });
       b.append(small);
       b.onclick = async () => {
         try {
@@ -1352,7 +1558,7 @@ async function refreshLibrary() {
           if (data) detail(data);
           else void refreshLibrary();
         } catch {
-          small.textContent = "No se pudo abrir. Toca para reintentar.";
+          modal.label(small, "No se pudo abrir. Toca para reintentar.");
         }
       };
       out.append(b);
@@ -1361,7 +1567,7 @@ async function refreshLibrary() {
     el("panels").scrollTop = scroll;
   } catch {
     if (token === libraryRequest && libraryRevision < 0)
-      out.textContent = "No se pudo abrir la biblioteca. Reintentando…";
+      modal.label(out, "No se pudo abrir la biblioteca. Reintentando…");
   } finally {
     if (
       token === libraryRequest &&
@@ -1382,11 +1588,12 @@ function detail(entry: Entry) {
   el("savedtitle").textContent = entry.title;
   el("savedartist").textContent = entry.artist;
   el("use").hidden = !song;
-  el("use").textContent = "Usar con " + song?.title;
+  if (song) modal.label("use", "Usar con {title}", { title: song.title });
+  else modal.label("use");
   click("use", async () => {
     if (!song || song.id !== onlineSong()?.id) {
       modal.finish();
-      toast("Ha cambiado la canción");
+      toast(t("Ha cambiado la canción"));
       return;
     }
     try {
@@ -1398,12 +1605,12 @@ function detail(entry: Entry) {
       if (onlineSong()?.id === song.id) openSaved(updated, true);
       else modal.finish();
     } catch {
-      el("use").innerText = "Reintentar";
+      modal.label("use", "Reintentar");
     }
   });
   click("read", () => openSaved(entry, false));
   click("modify", () => showEntry(editable(entry, entry.source), "", entry));
-  el("delete").textContent = "Eliminar de la biblioteca";
+  modal.label("delete", "Eliminar de la biblioteca");
   click("delete", () =>
     modal.confirm(
       "¿Eliminar esta letra?",
@@ -1424,7 +1631,7 @@ function detail(entry: Entry) {
           modal.finish();
           library();
         } catch {
-          el("delete").textContent = "Reintentar";
+          modal.label("delete", "Reintentar");
         } finally {
           modal.busy(false);
         }
@@ -1450,11 +1657,13 @@ click("bookmark", async () => {
     };
   try {
     const { id } = await saveEntry(item);
-    if (initial === track?.id && shown?.title === item.title)
+    if (initial === track?.id && shown?.title === item.title) {
+      if (manual) corrections.copy(readingId(), id);
       bookmark({ ...item, id });
-    toast("Letra guardada");
+    }
+    toast(t("Letra guardada"));
   } catch {
-    toast("No se pudo guardar la letra");
+    toast(t("No se pudo guardar la letra"));
   }
 });
 // Only read on the explicit paste gesture. A native paste still works if
@@ -1476,11 +1685,12 @@ async function pasteLyrics() {
     /^https?:\/\/\S+$/i.test(text.trim())
   ) {
     if (text.length > body.maxLength)
-      el("save-error").textContent = "La letra supera los 80 000 caracteres.";
+      modal.label("save-error", "La letra supera los 80 000 caracteres.");
     else if (text.trim())
-      el("save-error").textContent =
-        "Has copiado un enlace. Copia el texto de la letra.";
-    body.placeholder = "Mantén pulsado aquí y elige Pegar";
+      modal.label("save-error", "Has copiado un enlace. Copia el texto de la letra.");
+    modal.bind(body, () => {
+      body.placeholder = t("Mantén pulsado aquí y elige Pegar");
+    });
     body.focus();
     return;
   }
@@ -1527,7 +1737,7 @@ function searchLinks() {
 }
 input("q").oninput = () => {
   ++searchID;
-  el("matches").replaceChildren();
+  modal.label("matches");
   searchLinks();
 };
 async function setInstrumental(
@@ -1538,7 +1748,7 @@ async function setInstrumental(
 ) {
   if (song.id !== onlineSong()?.id) {
     modal.finish();
-    toast("Ha cambiado la canción");
+    toast(t("Ha cambiado la canción"));
     return;
   }
   const token = lookup;
@@ -1567,7 +1777,7 @@ async function setInstrumental(
     } else void load(song);
   } catch {
     if (fromSheet && page === modal.version()) modal.finish();
-    toast("No se pudo guardar el cambio. Vuelve a intentarlo.");
+    toast(t("No se pudo guardar el cambio. Vuelve a intentarlo."));
   } finally {
     saving--;
     if (fromSheet) modal.busy(false);
@@ -1575,11 +1785,15 @@ async function setInstrumental(
   }
 }
 function getLandscape() {
-  return (landscape ??= journeyView(scroller, reduced));
+  return (landscape ??= journeyView(
+    scroller, reduced,
+    arrival => album.capture(arrival, manual ? undefined : track),
+    scrubber,
+  ));
 }
 function applySeason(ms: number) {
   const season =
-    seasonOverride ?? seasonAt(seasons, ms + offset) ?? calendarSeason(new Date());
+    seasonAt(seasons, ms + offset, seasonOverride) ?? calendarSeason(new Date());
   if (lines.dataset.season !== season) lines.dataset.season = season;
   return season;
 }
@@ -1591,7 +1805,7 @@ function prepareLandscape() {
 }
 function looking(song: Song) {
   const view = prepareLandscape();
-  scroller.setAttribute("aria-label", "Buscando letra");
+  scroller.setAttribute("aria-label", t("Buscando letra"));
   seasons.base = songSeason(song.title);
   view.search(song.id, applySeason(position()));
   paint(true);
@@ -1603,15 +1817,16 @@ function showInstrumental(
 ) {
   const view = prepareLandscape();
   noLyrics = true;
-  scroller.setAttribute("aria-label", "Instrumental");
+  scroller.setAttribute("aria-label", t("Instrumental"));
   const detail = document.createElement("span");
   detail.id = "scene-detail";
   detail.hidden = true;
-  detail.textContent = {
-    personal: "Has marcado esta canción como instrumental.",
-    lrclib: "LRCLIB identifica esta versión como instrumental.",
-    title: "El título indica que es una versión instrumental.",
-  }[reason];
+  relabelEmpty = () => { detail.textContent = {
+    personal: t("Has marcado esta canción como instrumental."),
+    lrclib: t("LRCLIB identifica esta versión como instrumental."),
+    title: t("El título indica que es una versión instrumental."),
+  }[reason]; };
+  relabelEmpty();
   lines.append(detail);
   seasons.base = songSeason(song.title) ?? lyricSeason;
   const season = applySeason(position());
@@ -1630,63 +1845,67 @@ function showInstrumental(
   paint(true);
 }
 function missing() {
-  info("No hemos encontrado la letra");
+  info(t("No hemos encontrado la letra"));
   const song = onlineSong();
   const box = document.createElement("div");
   box.className = "empty";
   const help = document.createElement("p");
-  help.textContent = "Copia la letra de una página web y pégala aquí.";
   const web = document.createElement("a");
   web.className = "primary";
   web.href = webURL(track ? simpleTitle(track.title) + " " + track.artist : "");
   web.target = "_blank";
   web.rel = "noreferrer";
-  web.textContent = "Buscar en la web ↗";
   const paste = document.createElement("button");
   paste.className = "wide";
-  paste.textContent = "Pegar letra";
   paste.onclick = () => void pasteLyrics();
   web.onclick = () => {
     web.className = "wide";
-    web.textContent = "Volver a buscar ↗";
     paste.className = "primary";
-    const heading = lines.querySelector(".info");
-    if (heading) heading.textContent = "Añade la letra";
-    help.textContent = "Pega el texto y revísalo antes de guardarlo.";
     box.classList.add("returning");
+    relabelEmpty?.();
   };
   box.append(help, web, paste);
   if (suggestions.length) {
     const more = document.createElement("button");
     more.className = "versions";
-    more.textContent = "Ver otras versiones";
     more.onclick = openSearch;
     box.append(more);
   }
   if (song) {
     const mark = document.createElement("button");
     mark.className = "mark-instrumental";
-    mark.textContent = markText;
     mark.onclick = () => void setInstrumental(song, true, mark);
     box.append(mark);
   }
   lines.append(box);
+  relabelEmpty = () => {
+    const returning = box.classList.contains("returning");
+    el("source").innerText = t("Buscar letra");
+    lines.querySelector(".info")!.textContent = returning ? t("Añade la letra") : t("No hemos encontrado la letra");
+    web.textContent = returning ? t("Volver a buscar ↗") : t("Buscar en la web ↗");
+    paste.textContent = t("Pegar letra");
+    help.textContent = returning ? t("Pega el texto y revísalo antes de guardarlo.") : t("Copia la letra de una página web y pégala aquí.");
+    const mark = box.querySelector(".mark-instrumental"), more = box.querySelector(".versions");
+    if (mark) mark.textContent = t("Marcar como «Sin letra»");
+    if (more) more.textContent = t("Ver otras versiones");
+  };
+  relabelEmpty();
 }
 function listResults(all: Lyrics[], forTrack?: string) {
   const out = el("matches");
-  out.innerText = all.length
-    ? ""
-    : "Sin resultados. Prueba solo con el título.";
+  modal.label(out, all.length ? undefined : "Sin resultados. Prueba solo con el título.");
   for (const item of all) {
     const b = document.createElement("button"),
       small = document.createElement("small");
     b.className = "row";
     b.textContent = item.title;
-    small.textContent = [
-      item.artist,
-      formatTime(item.duration),
-      item.synced ? "Sincronizada" : "Texto",
-    ].join(" · ");
+    modal.bind(small, () => {
+      small.textContent = [
+        item.artist,
+        formatTime(item.duration),
+        item.synced ? t("Sincronizada") : t("Texto"),
+      ].join(" · ");
+    });
     b.append(small);
     b.onclick = () => {
       if (forTrack !== track?.id) {
@@ -1704,8 +1923,8 @@ function listResults(all: Lyrics[], forTrack?: string) {
 function updatePlay() {
   const on = track?.playing;
   void keepScreenOn(!!on && !manual);
-  el("studio-play").textContent = on ? "Pausar" : "Reproducir";
-  el("play").setAttribute("aria-label", on ? "Pausar" : "Reproducir");
+  el("studio-play").textContent = on ? t("Pausar") : t("Reproducir");
+  el("play").setAttribute("aria-label", on ? t("Pausar") : t("Reproducir"));
   el("play")
     .querySelector("path")!
     .setAttribute("d", on ? "M5 4h5v16H5zm9 0h5v16h-5z" : "M6 3v18l15-9z");
@@ -1758,6 +1977,14 @@ function checkpoint() {
 let controlling = false;
 let undoRemote: (() => void) | undefined;
 const live = playbackChannel<TrackState>((event) => {
+  if (event.type === "passport") {
+    album.receive(event);
+    return;
+  }
+  if (event.type === "readings") {
+    corrections.receive(event.target, event.state);
+    return;
+  }
   if (manual || document.hidden || controlling) return;
   if (event.type === "preview") {
     if (track?.id !== event.id) return;
@@ -1775,7 +2002,7 @@ const live = playbackChannel<TrackState>((event) => {
     undoRemote = undefined;
     scheduleAfter(event.action, event.accepted);
   } else if (event.type === "sample") void poll(event);
-});
+}, album.resume);
 function scheduleAfter(action: string, accepted: boolean) {
   window.clearTimeout(pollTimer);
   const skip = action === "next" || action === "previous";
@@ -1824,8 +2051,8 @@ async function control(action: string, ms?: number) {
     if (modal.active() === "studio" && status >= 300) {
       el("mark-error").textContent =
         status === 401
-          ? "Autoriza los controles en Ajustes o usa Spotify directamente."
-          : "No se pudo controlar Spotify";
+          ? t("Autoriza los controles en Ajustes o usa Spotify directamente.")
+          : t("No se pudo controlar Spotify");
       return;
     }
     if (status === 401) {
@@ -1834,22 +2061,22 @@ async function control(action: string, ms?: number) {
     }
     if (status === 403) {
       toast(
-        "Spotify no permite este control. Comprueba Premium y el dispositivo.",
+        t("Spotify no permite este control. Comprueba Premium y el dispositivo."),
       );
       return;
     }
     if (status === 429) {
-      toast("Spotify pide esperar unos segundos");
+      toast(t("Spotify pide esperar unos segundos"));
       return;
     }
     if (status === 409 || status === 404) {
-      toast("Comprueba qué está sonando en Spotify");
+      toast(t("Comprueba qué está sonando en Spotify"));
       return;
     }
     if (status < 200 || status >= 300) throw Error();
     accepted = true;
   } catch {
-    toast("No se pudo confirmar el cambio en Spotify");
+    toast(t("No se pudo confirmar el cambio en Spotify"));
   } finally {
     queue.length = 0;
     controlling = false;
@@ -1883,17 +2110,24 @@ function position() {
 let previous = 0;
 function frame(time: number) {
   requestAnimationFrame(frame);
-  if (manual || time - previous < 32) return;
+  if (manual || document.hidden) return;
+  // Let the active word follow the display between the heavier canvas frames.
+  if (time - previous < (sheet.open ? 60 : 32)) {
+    if (timed && current >= 0 && !waiting && !lines.inert && !sheet.open &&
+        track?.playing && scrubAt === null && !reduced.matches)
+      accents.update(lines.children[current], position() + offset);
+    return;
+  }
   previous = time;
   if (track) paint(false);
-  else if (!sheet.open && !document.hidden) record.draw(time, reduced.matches);
+  else record.draw(time, reduced.matches);
 }
 function paint(instant: boolean) {
   if (!track || manual) return;
   const time = scrubAt ?? playhead();
   const ms = Math.min(track.duration, time);
   const season = landscape && applySeason(ms);
-  if (landscape && !sheet.open)
+  if (landscape)
     landscape.paint(
       time,
       track.duration,
@@ -1902,6 +2136,7 @@ function paint(instant: boolean) {
       scrubAt !== null,
       drawer.moving,
       season,
+      !sheet.open,
     );
   if (modal.active() === "studio") el("clock").textContent = formatTime(ms);
   scrubber.update(ms);
@@ -1911,7 +2146,7 @@ function paint(instant: boolean) {
   if (!timed) return;
   const next = active(rows, ms + offset);
   const cue = breaks.update(ms + offset);
-  accents.update(cue ? undefined : lines.children[next], ms + offset);
+  accents.update(cue || lines.inert ? undefined : lines.children[next], ms + offset, !reduced.matches);
   if (next !== current || cue !== waiting) {
     const before = current;
     const transition = !!waiting || !!cue;
@@ -1926,17 +2161,7 @@ function paint(instant: boolean) {
         i < next || (i === next && !!cue),
       );
     lines.children[current]?.classList.remove("active");
-    if (!cue && lines.children[next]) {
-      const verse = lines.children[next];
-      verse.classList.toggle(
-        "arriving",
-        !instant &&
-          scrubAt === null &&
-          track.playing &&
-          ms + offset - rows[next].ms < 220,
-      );
-      verse.classList.add("active");
-    }
+    if (!cue) lines.children[next]?.classList.add("active");
     current = next;
     verseFocus.sync();
     center(
@@ -1945,17 +2170,31 @@ function paint(instant: boolean) {
         (transition || (next === before + 1 && before >= 0)),
     );
   } else if (instant && scrubAt === null) center();
+  wordEffects.update(
+    cue || lines.inert || document.hidden ||
+      scrubAt !== null || lines.classList.contains("editing")
+      ? undefined : lines.children[next],
+    rows, next, track.duration, ms + offset, reduced.matches, playbackPass, track.title,
+  );
 }
 let failures = 0,
   networkTime = 0;
 let silentSince: number | undefined;
+function listenToText(refresh = false) {
+  if (!manual || document.hidden || !rows.some(row => hasKanji(row.text))) return;
+  if (!live.listen() || refresh) void corrections.refresh(readingId());
+  // A sleeping or disconnected socket has no playback loop to reopen it here.
+  window.clearTimeout(pollTimer);
+  pollTimer = window.setTimeout(listenToText, 30000);
+}
 async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
   window.clearTimeout(pollTimer);
   request?.abort();
-  if (document.hidden || manual) {
+  if (document.hidden) {
     live.close();
     return;
   }
+  if (manual) return listenToText(true);
   if (controlling) return;
   const ctrl = (request = new AbortController()),
     seasonAtRead = seasonWrite,
@@ -1977,6 +2216,7 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
       throw new Error();
     }
     failures = 0;
+    installReady(connected);
     const song = data.song;
     if (!song) {
       // Spotify can briefly report no active item between consecutive tracks.
@@ -1999,6 +2239,9 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     }
     silentSince = undefined;
     const changed = track?.id !== song.id;
+    const carriage = ticketFor.accept(song.id, data.carriage);
+    if (!changed && carriage) landscape?.adopt(song.id, carriage);
+    if (changed) playbackPass++;
     const now = performance.now();
     if (!pushed)
       networkTime = Math.max(0, now - start - (data.processing ?? 0));
@@ -2012,14 +2255,14 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
       (noLyrics || shown) &&
       song.playing &&
       track?.playing &&
-      scrubAt === null &&
       song.duration > 5000 &&
       measured < 1800 &&
       position() > song.duration - 1200
     ) {
-      // A natural repeat can keep the same Spotify ID. Board a new car
-      // and keep the landscape advancing across the playhead wrap.
+      // Replay the same carriage on a natural repeat while keeping the
+      // landscape in motion across the playhead wrap.
       landscape?.repeat();
+      playbackPass++;
     }
     if (
       changed ||
@@ -2036,7 +2279,10 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     if (changed || (!seasonPicker.disabled && seasonAtRead === seasonWrite))
       seasonOverride = data.seasonOverride ?? null;
     track = song;
+    if (!changed && data.readingVersion)
+      corrections.check(song.id, data.readingVersion);
     if (!changed && previousSeason !== seasonOverride) {
+      refreshSeasonPulses(previousSeason);
       paint(false);
       if (modal.active() === "prefs") updateSeasonPicker();
     }
@@ -2061,12 +2307,13 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     if (ctrl !== request || manual || document.hidden) return;
     void keepScreenOn(false);
     failures++;
+    installReady(false);
     delay = Math.max(delay, Math.min(30000, 2500 * 2 ** Math.min(4, failures)));
     if (!track) {
       home();
       el("initial").hidden = false;
-      el("initial").textContent = "No se pudo consultar Spotify. Reintentando…";
-    } else if (failures === 1) toast("Sin conexión con Spotify. Reintentando…");
+      el("initial").textContent = t("No se pudo consultar Spotify. Reintentando…");
+    } else if (failures === 1) toast(t("Sin conexión con Spotify. Reintentando…"));
   } finally {
     clearTimeout(timeout);
     if (ctrl === request && !manual && !document.hidden)
@@ -2081,6 +2328,10 @@ click("back", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) void keepScreenOn(false);
+  else {
+    corrections.resume();
+    album.resume();
+  }
   void poll();
 });
 window.addEventListener("pagehide", () => {
@@ -2092,16 +2343,25 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) void poll();
 });
-window.addEventListener("online", () => void poll());
+window.addEventListener("online", () => {
+  corrections.resume();
+  album.resume();
+  void poll();
+});
 import { watchUpdates } from "./updates";
 watchUpdates(sheet);
+const installReady = watchInstall();
 const query = new URLSearchParams(location.search);
 if (query.has("error"))
   toast(
-    "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.",
+    t("No se pudo conectar. Comprueba el Client ID y la dirección de retorno."),
   );
 if (location.search) history.replaceState(null, "", "/");
+desktop.addEventListener("change", layout);
+if (desktop.matches) layout();
 applyToggle();
+corrections.resume();
+album.resume();
 requestAnimationFrame(frame);
 void poll();
 if ("serviceWorker" in navigator)

@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
+import { plan } from "./src/sync";
 import { parseLrc } from "./src/timing";
-import { parseTranscript, transcriptInfo } from "./src/transcript";
+import {
+  parseTranscript,
+  transcriptEdits,
+  transcriptImport,
+  transcriptInfo,
+} from "./src/transcript";
 
 test("joined YouTube clocks and Spanish labels retain every anchor and word", () => {
   const markers = [
@@ -35,6 +41,13 @@ test("joined YouTube clocks and Spanish labels retain every anchor and word", ()
   expect(result.anchors).toBe(11);
   expect(result.estimated).toBe(true);
   const rows = parseLrc(result.lrc);
+  const imported = transcriptImport(joined, 145500)!;
+  expect(parseLrc(imported.raw).map((row) => row.ms)).toEqual(
+    times.map((s) => s * 1000),
+  );
+  expect(parseLrc(imported.lrc).map((row) => row.text)).toEqual(
+    rows.map((row) => row.text),
+  );
   for (const [i, seconds] of times.entries()) {
     const cue = rows.filter(
       (row) =>
@@ -156,6 +169,146 @@ test("long breaks do not stretch verses, including at the end of a song", () => 
   ]);
 });
 
+test("imports keep the real cues separate from the preview so a recording can fill the gaps", () => {
+  const paste = [
+    "**0:01.250**",
+    "Sigo aquí",
+    "Otra vez",
+    "0:06,400 Sigo aquí",
+    "Otra vez",
+    "0:10 Fin",
+    "Sincronizar con el tiempo del vídeo",
+  ].join("\n");
+  const result = transcriptImport(paste, 30000)!;
+  expect(result.estimated).toBe(true);
+  expect(result.anchors).toBe(3);
+  expect(result.raw).toBe(
+    "[00:01.250]Sigo aquí\nOtra vez\n[00:06.400]Sigo aquí\nOtra vez\n[00:10.000]Fin",
+  );
+  const preview = parseLrc(result.lrc);
+  const saved = "[re:Yomi YouTube]\n" + result.raw;
+  expect(plan(saved, 30000).rows).toEqual(preview);
+  expect(preview.map((row) => row.text)).toEqual([
+    "Sigo aquí",
+    "Otra vez",
+    "Sigo aquí",
+    "Otra vez",
+    "Fin",
+  ]);
+  const recording =
+    "[00:01]Sigo aquí\n[00:04]Otra <00:04.50>vez\n[00:06]Sigo aquí\n[00:08]Otra vez\n[00:10]Fin";
+  const aligned = plan(saved, 30000, recording);
+  expect(aligned.estimated).toBe(false);
+  expect(aligned.rows.map((row) => row.ms)).toEqual([
+    1250, 4000, 6400, 8000, 10000,
+  ]);
+  expect(aligned.rows[1].marks).toEqual([{ at: 5, ms: 4500 }]);
+});
+
+test("the stored transcript and preview both leave room for long instrumental breaks", () => {
+  const result = transcriptImport(
+    "0:00\nUno dos\nTres más\n0:03\nUno dos\nTres más\n0:06\nUno dos\nTres más\n0:30\nUno dos\nTres más",
+    100000,
+  )!;
+  expect(parseLrc(result.raw).map((row) => row.ms)).toEqual([
+    0, 3000, 6000, 30000,
+  ]);
+  const rows = parseLrc(result.lrc);
+  expect(rows).toHaveLength(8);
+  expect(rows[5].ms).toBeGreaterThan(6000);
+  expect(rows[5].ms).toBeLessThan(9000);
+  expect(rows[7].ms).toBeGreaterThan(30000);
+  expect(rows[7].ms).toBeLessThan(33000);
+  expect(plan("[re:Yomi YouTube]\r\n" + result.raw, 100000).rows).toEqual(rows);
+
+  const short = transcriptImport("0:01 Inicio\n0:15 Último\nFinal", 180000)!;
+  const last = parseLrc(short.lrc).at(-1)!.ms;
+  expect(last).toBeGreaterThan(15000);
+  expect(last).toBeLessThan(23000);
+});
+
+test("exact imports, unbound previews and unsafe pastes keep their original data", () => {
+  const exact = "0:00 Mar\n0:05 Vent";
+  const lrc = parseTranscript(exact)!;
+  expect(transcriptImport(exact)).toEqual({
+    anchors: 2,
+    estimated: false,
+    lrc,
+    raw: lrc,
+  });
+  const split = "0:01\nA\nB\n0:02\nC\nD";
+  expect(transcriptImport(split)?.lrc).toBe(parseTranscript(split));
+  expect(transcriptImport(split, 2002)?.lrc).toBe(
+    parseTranscript(split, 2002)!,
+  );
+  expect(transcriptImport(split, 2001)).toBeNull();
+  expect(transcriptImport("0:01 A\n0:05 B\nLyrics: A", 10000)).toBeNull();
+  expect(transcriptImport("0:01 A\n0:05 B\n[ar: A]")).toBeNull();
+  expect(transcriptImport("0:01 A\n0:02 <00:03>B", 10000)).toBeNull();
+});
+
+test("text edits preserve only original anchors, including repeated lyrics", () => {
+  const preview = transcriptImport(
+    "0:01 Primera\nOtra vez\n0:07 Primera\nOtra vez\n0:14 Fin",
+    45000,
+  )!;
+  const rows = preview.lrc.split("\n");
+  rows[0] = rows[0].replace("Primera", "一番");
+  rows[1] = rows[1].replace("Otra vez", "  Una altra vegada!  ");
+  rows[3] = rows[3].replace("Otra vez", "二人でもう一度");
+  const raw = transcriptEdits(preview, rows.join("\r\n") + "\r\n");
+  expect(raw).toBe(
+    "[00:01.000]一番\n  Una altra vegada!  \n[00:07.000]Primera\n二人でもう一度\n[00:14.000]Fin",
+  );
+  const saved = plan("[re:Yomi YouTube]\n" + raw, 45000);
+  expect(saved.matched).toBe(3);
+  expect(saved.estimated).toBe(true);
+  expect(saved.rows.map((line) => line.text)).toEqual(
+    parseLrc(rows.join("\n")).map((line) => line.text),
+  );
+  expect(transcriptEdits(preview, preview.lrc)).toBe(preview.raw);
+});
+
+test("manual clocks and structural edits are never silently discarded", () => {
+  const preview = transcriptImport("0:01 A\nB\n0:05 C\nD", 30000)!;
+  const [a, b, c, d] = preview.lrc.split("\n");
+  for (const edited of [
+    [a.replace("01.000", "01.100"), b, c, d],
+    [a, "[00:03.100]B", c, d],
+    [a, b + "<00:04.000>otra", c, d],
+    [a, b + "[00:10]otra", c, d],
+    [a, b + "[offset:30]", c, d],
+    [a, b, c, d.replace("D", "Lyrics: example")],
+    [a, "B", c, d],
+    [a, b.replace("B", " "), c, d],
+    [a, c, b, d],
+    [a, b, "", c, d],
+    [a, b, "new line", c, d],
+    [a, b, "[00:04]new line", c, d],
+    [a, b, c],
+    [a, b + "\u2028new line", c, d],
+    [],
+  ])
+    expect(transcriptEdits(preview, edited.join("\n"))).toBeUndefined();
+  expect(
+    transcriptEdits(preview, [a, b, c, d.replace("D", "Hora: 10:15")].join("\n")),
+  ).toEndWith("\nHora: 10:15");
+});
+
+test("unbound and fully timed previews edit safely, inconsistent inputs fail closed", () => {
+  for (const source of ["0:01 A\nB\n0:06 C", "0:01 A\n0:06 C"]) {
+    const p = transcriptImport(source)!;
+    const body = p.lrc.replace("A", "After").replace("C", "Calm");
+    expect(transcriptEdits(p, body)).toBe(
+      p.raw.replace("A", "After").replace("C", "Calm"),
+    );
+    expect(transcriptEdits({ ...p, raw: p.raw + "\nX" }, body)).toBeUndefined();
+    expect(
+      transcriptEdits({ ...p, raw: p.raw.replace("A", "X") }, body),
+    ).toBeUndefined();
+  }
+});
+
 test("leave untimed, LRC, ambiguous, malformed and incomplete copies alone", () => {
   for (const raw of [
     "",
@@ -176,7 +329,9 @@ test("leave untimed, LRC, ambiguous, malformed and incomplete copies alone", () 
     "0:2725 segundosError\n0:30 Fin",
     "00:00:01.550 --> 00:00:03.000\nA\n0:09 B",
     "0:00 A\n16:40:00 B",
-  ])
+  ]) {
     expect(parseTranscript(raw)).toBeNull();
+    expect(transcriptImport(raw)).toBeNull();
+  }
   expect(parseTranscript("0:00 A\n0:12 B", 12000)).toBeNull();
 });

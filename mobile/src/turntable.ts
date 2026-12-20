@@ -10,6 +10,7 @@ import {
   type Pen,
 } from "./ink";
 import { calendarSeason, smooth, type Season } from "./daylight";
+import { celebrations } from "./passengers/calendar";
 import { diorama, drift, greeting, musicMark, recordPose } from "./diorama";
 import {
   circuit,
@@ -223,7 +224,11 @@ export function turntableScene(
   platter(bg);
   rails(bg, w / 2);
   return {
-    draw(time: number, season: Season = calendarSeason(new Date())) {
+    draw(
+      time: number,
+      season: Season = calendarSeason(new Date()),
+      active = celebrations(new Date()),
+    ) {
       c.clearRect(0, 0, w, h);
       c.save();
       // Let the platter settle as the train approaches, only on first entry.
@@ -240,7 +245,7 @@ export function turntableScene(
       const pose = recordPose(time);
       spindle(c, pose.angle);
       ambience(c, time);
-      const train = toyMotion(time, w / 2);
+      const train = toyMotion(time, w / 2, active);
       const behind = rail(train.at).z < 0;
       if (behind) miniature(c, train, w / 2);
       diorama(c, pose, season, time);
@@ -267,6 +272,7 @@ export function turntableView(canvas: HTMLCanvasElement) {
     elapsed = 0;
   let season: Season | undefined;
   let checkSeason = 0;
+  let active = celebrations(new Date());
   const invalidate = () => {
     dirty = true;
   };
@@ -286,10 +292,19 @@ export function turntableView(canvas: HTMLCanvasElement) {
     draw(now: number, still: boolean) {
       if (failed || (!dirty && !scene)) return;
       if (!season || now >= checkSeason) {
-        const local = calendarSeason(new Date());
-        if (season !== local) parked = false;
+        const date = new Date();
+        const local = calendarSeason(date);
+        const next = celebrations(date);
+        if (
+          season !== local ||
+          next.size !== active.size ||
+          [...next].some((id) => !active.has(id))
+        )
+          parked = false;
         season = local;
-        checkSeason = now + 60_000;
+        active = next;
+        checkSeason =
+          now + 60_000 - date.getSeconds() * 1000 - date.getMilliseconds();
       }
       if (!dirty && still && parked) return;
       try {
@@ -310,7 +325,7 @@ export function turntableView(canvas: HTMLCanvasElement) {
         if (last && !parked && now - last < 220) elapsed += (now - last) / 1000;
         last = now;
         parked = still;
-        scene!.draw(still ? greeting : elapsed, season);
+        scene!.draw(still ? greeting : elapsed, season, active);
         if (canvas.hidden) canvas.hidden = false;
       } catch {
         failed = true;

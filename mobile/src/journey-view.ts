@@ -1,6 +1,10 @@
+import { t } from "./i18n";
 import { journey } from "./journey";
 import type { Season } from "./daylight";
 import type { Direction } from "./train-trip";
+import type { Carriage } from "./boarding";
+import type { Stamp } from "./passengers/encounter";
+import { trainDrag, type Scrubber } from "./train-drag";
 
 type Trip = ReturnType<typeof journey>;
 type Frame = Parameters<Trip["paint"]>;
@@ -9,7 +13,12 @@ export type LyricView = "both" | "plain" | "scenery";
 let dismiss: (() => void) | undefined;
 
 // One canvas stays behind the scrolling text for the entire listening session.
-export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
+export function journeyView(
+  scroller: HTMLElement,
+  reduced: MediaQueryList,
+  stamp?: Stamp,
+  scrubber?: Scrubber,
+) {
   dismiss?.();
   const box = document.createElement("div");
   box.className = "rail-scene";
@@ -18,12 +27,13 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
   const status = document.createElement("div");
   status.className = "rail-status";
   status.setAttribute("role", "status");
-  status.textContent = "Buscando letra";
+  status.textContent = t("Buscando letra");
   for (let i = 0; i < 3; i++) status.append(document.createElement("i"));
   box.append(canvas, status);
   scroller.before(box);
 
   let trip: Trip | undefined;
+  const gesture = scrubber && trainDrag(scroller, box, scrubber, () => trip);
   let delay = 0;
   let last: Frame | undefined;
   let nextPaint = 0;
@@ -31,6 +41,7 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
   let plain = false;
 
   function lyrics(mode: LyricView) {
+    gesture?.reset();
     plain = mode === "plain";
     backdrop = mode !== "scenery";
     box.classList.toggle("plain", plain);
@@ -40,6 +51,7 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
   }
 
   function reveal(id: string, season?: Season, tempo?: () => Promise<number | null>) {
+    gesture?.reset();
     window.clearTimeout(delay);
     status.setAttribute("aria-hidden", "true");
     box.classList.remove("looking");
@@ -50,12 +62,19 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
     box.classList.toggle("backdrop", backdrop);
     box.classList.add("visible");
     nextPaint = 0;
-    trip ??= journey(canvas, id, undefined, season);
+    trip ??= journey(canvas, id, undefined, season, stamp);
     trip.confirm(id, tempo, season);
   }
 
   return {
+    adopt(id: string, car: Carriage) {
+      trip?.adopt(id, car);
+    },
+    relabel() {
+      status.firstChild!.nodeValue = t("Buscando letra");
+    },
     search(id: string, season?: Season) {
+      gesture?.reset();
       window.clearTimeout(delay);
       box.classList.remove("instrumental", "scenery");
       box.classList.add("looking");
@@ -71,7 +90,7 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
           }, 720);
       } else {
         delay = window.setTimeout(() => {
-          trip = journey(canvas, id, undefined, season);
+          trip = journey(canvas, id, undefined, season, stamp);
           box.classList.add("visible");
           if (last) trip.paint(...last);
         }, 180);
@@ -85,12 +104,14 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
     },
     lyrics,
     skip(direction: Direction) {
+      gesture?.reset();
       if (!reduced.matches) trip?.skip(direction);
     },
     cancelSkip() {
       trip?.cancelSkip();
     },
     repeat() {
+      gesture?.reset();
       trip?.repeat();
     },
     paint(...frame: Frame) {
@@ -106,6 +127,7 @@ export function journeyView(scroller: HTMLElement, reduced: MediaQueryList) {
       trip?.paint(...frame);
     },
     dispose(fade: boolean) {
+      gesture?.dispose();
       window.clearTimeout(delay);
       trip?.dispose();
       status.setAttribute("aria-hidden", "true");

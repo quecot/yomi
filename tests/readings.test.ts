@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { annotate, createConverter, hiragana, wordSegments, type Analyzer } from "../src/readings";
 
 describe("Japanese readings", () => {
@@ -34,6 +35,45 @@ describe("Japanese readings", () => {
   });
   test("dictionary normalization never corrupts original text", () => {
     expect(annotate("食べた", { tokenize: () => [{ surface_form: "食べる", reading: "タベル" }] })).toEqual([{ text: "食べた" }]);
+  });
+  test("IPADIC reads 二人 as futari without shifting saved reading edits", async () => {
+    const dicPath = join(import.meta.dir, "../node_modules/kuromoji/dict");
+    const analyzer = await new Promise<Analyzer>((resolve, reject) => {
+      require("kuromoji").builder({ dicPath }).build((error: Error | null, value: Analyzer) =>
+        error ? reject(error) : resolve(value));
+    });
+    for (const two of ["二", "2", "２"]) {
+      expect(annotate(two + "人で空", analyzer)).toEqual([
+        { text: two, reading: "ふた" }, { text: "人", reading: "り" },
+        { text: "で" }, { text: "空", reading: "そら" },
+      ]);
+      expect(annotate(two + "人組で", analyzer)).toEqual([
+        { text: two, reading: "ふた" }, { text: "人組", reading: "りぐみ" }, { text: "で" },
+      ]);
+    }
+    const spoken = (text: string) => annotate(text, analyzer).map(part => part.reading ?? part.text).join("");
+    expect(spoken("君と二人きり、二人だけ")).toBe("きみとふたりきり、ふたりだけ");
+    for (const suffix of ["で", "きり", "っきり", "の", "が", "とも"]) {
+      expect(spoken("二人" + suffix)).toBe("ふたり" + suffix);
+    }
+    expect(spoken("ふたり二人\nお二人様")).toBe("ふたりふたり\nおふたりさま");
+    expect(spoken("二人前と二人分")).toBe("ににんまえとふたりぶん");
+    expect(spoken("1人と2人")).toEndWith("とふたり");
+    for (const text of [
+      "十人", "十二人", "百二人", "１２人", "12人", "十二人組", "二人三脚", "２人3脚",
+      "二人前", "二人称", "第二人称", "二人羽織", "同行二人", "二 人", "二\n人",
+    ]) {
+      const dictionary = analyzer.tokenize(text).flatMap(token => wordSegments(token.surface_form, token.reading));
+      expect(annotate(text, analyzer)).toEqual(dictionary);
+    }
+  });
+  test("a single 二人 token stays one editable segment and skipped spaces survive", () => {
+    const single = { tokenize: () => [{ surface_form: "二人", reading: "ニニン" }] };
+    expect(annotate("二人", single)).toEqual([{ text: "二人", reading: "ふたり" }]);
+    const group = { tokenize: () => [{ surface_form: "二人組", reading: "ニニングミ" }] };
+    expect(annotate("二人組", group)).toEqual([{ text: "二人組", reading: "ふたりぐみ" }]);
+    const split = { tokenize: () => [{ surface_form: "二", reading: "ニ" }, { surface_form: "人", reading: "ニン" }] };
+    expect(annotate("二 人", split)).toEqual([{ text: "二", reading: "に" }, { text: " " }, { text: "人", reading: "にん" }]);
   });
   test("loads lazily, shares initialization, bounds cache and retries load failure", async () => {
     let loads = 0;

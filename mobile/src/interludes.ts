@@ -37,9 +37,14 @@ export function interludes(lines: HTMLElement) {
     last = -1;
   }
 
-  function schedule(rows: Line[], duration: number, estimated: boolean) {
+  function schedule(
+    rows: Line[],
+    duration: number,
+    estimated: boolean,
+    anchors?: readonly Line[],
+  ) {
     reset();
-    intervals = planRests(rows, duration, estimated);
+    intervals = planRests(rows, duration, estimated, anchors);
     for (const rest of intervals) {
       const explicit = rest.marker >= 0;
       const row = lines.children[explicit ? rest.marker : rest.next];

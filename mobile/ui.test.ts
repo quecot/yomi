@@ -1,5 +1,11 @@
 import { test, expect } from "bun:test";
 import { Window, type HTMLElement } from "happy-dom";
+import { passportRequest, type Encounter } from "./src/passport-state";
+import { languages } from "./src/language";
+import { passportEdition } from "./generated/site";
+import { translations } from "./src/locales/catalog";
+import { parseLrc } from "./src/timing";
+import { mergeReadings, readingRequest, type ReadingState } from "./src/reading-state";
 const html = await Bun.file("dist/index.html").text(),
   js = await Bun.file("dist/app.js").text();
 function libraryServer(initial?: object) {
@@ -7,6 +13,13 @@ function libraryServer(initial?: object) {
     saved: (initial || null) as any,
     flags: new Map<string, boolean>(),
     seasons: new Map<string, string>(),
+    readings: new Map<string, ReadingState>(),
+    passport: { version: 0, entries: [] as Encounter[] },
+    pendingPassport: undefined as Promise<void> | undefined,
+    pendingLibrary: undefined as Promise<void> | undefined,
+    pendingReading: undefined as Promise<void> | undefined,
+    offlineReadings: false,
+    readingPackets: new Set<(event: object) => void>(),
     failSeason: false,
     trackVersions: new Map<string, number>(),
     version: 0,
@@ -23,7 +36,8 @@ async function fixture(
   readText?: () => Promise<string>,
   align?: (body: any) => Promise<object>,
   server = libraryServer(initial),
-  readingOptions?: { Worker: typeof Worker; katakana: boolean },
+  readingOptions?: { Worker: typeof Worker; katakana: boolean; legacy?: Record<string, string> },
+  options: { languages?: string[]; language?: string; view?: string; motion?: boolean; date?: number } = {},
 ) {
   const win = new Window({
     url: "https://yomi.example.com",
@@ -35,8 +49,19 @@ async function fixture(
     },
   });
   const doc = win.document;
+  if (options.language) win.localStorage.setItem("yomi:language", options.language);
+  if (options.view) win.localStorage.setItem("lyric-background", options.view);
   if (readingOptions?.katakana) win.localStorage.setItem("katakana", "on");
+  if (readingOptions?.legacy) {
+    for (const [key, value] of Object.entries(readingOptions.legacy))
+      win.localStorage.setItem("readings:" + key, value);
+  }
+  const desktop = Object.assign(new win.EventTarget(), { matches: false, media: "" });
+  const calendar = options.date === undefined ? Date : new Proxy(Date, {
+    construct: (target, args) => Reflect.construct(target, args.length ? args : [options.date]),
+  });
   const navigator = {
+    languages: options.languages ?? [],
     clipboard: readText ? { readText } : undefined,
     wakeLock: undefined as
       | {
@@ -66,8 +91,27 @@ async function fixture(
         song,
         serverTime: 1000,
         trackRevision: song ? version((song as { id: string }).id) : undefined,
+        readingVersion: song ? server.readings.get((song as { id: string }).id)?.version : undefined,
         seasonOverride: song ? server.seasons.get((song as { id: string }).id) ?? null : undefined,
       };
+    if (url === "/api/passport") {
+      if (!passportRequest(body)) return new Response(null, { status: 400 });
+      if (server.pendingPassport) await server.pendingPassport;
+      if ((body.edition ?? 0) !== passportEdition) return new Response(null, { status: 409 });
+      result = { ...server.passport, edition: passportEdition };
+    }
+    if (url === "/api/readings") {
+      if (!readingRequest(body)) return new Response(null, { status: 400 });
+      if (server.offlineReadings) throw Error("offline");
+      const state = server.readings.get(body.target) ?? { version: 0, values: {} };
+      result = mergeReadings(state, body);
+      if (state !== result) {
+        server.readings.set(body.target, result);
+        for (const receive of server.readingPackets)
+          receive({ type: "readings", target: body.target, state: result });
+      }
+      if (server.pendingReading) await server.pendingReading;
+    }
     if (url === "/api/season") {
       if (server.failSeason) return new Response(null, { status: 500 });
       if (body.season === null) server.seasons.delete(body.target);
@@ -109,6 +153,7 @@ async function fixture(
     }
     const { saved } = server;
     if (url.startsWith("/api/library")) {
+      if (server.pendingLibrary) await server.pendingLibrary;
       const since = new URL(url, win.location.href).searchParams.get("since");
       const entries = saved ? [saved] : [];
       result =
@@ -125,6 +170,7 @@ async function fixture(
       result = body.withStatus
         ? {
             trackRevision: version(body.target),
+            readings: server.readings.get(body.target),
             instrumental,
             saved: instrumental || saved?.target !== body.target ? null : saved,
           }
@@ -145,6 +191,7 @@ async function fixture(
     "history",
     "WebSocket",
     "Worker",
+    "Date",
     js,
   )(
     win,
@@ -152,12 +199,14 @@ async function fixture(
     win.localStorage,
     win.location,
     navigator,
-    () => ({ matches: true }),
+    (query: string) => query.includes("pointer: fine")
+      ? Object.assign(desktop, { media: query }) : { matches: !options.motion },
     () => 0,
     win.fetch,
     win.history,
     server.socket,
     readingOptions?.Worker ?? globalThis.Worker,
+    calendar,
   );
   await Bun.sleep(40);
   return {
@@ -166,6 +215,11 @@ async function fixture(
     doc,
     navigator,
     controls,
+    layoutQuery: desktop.media,
+    setDesktop(wide: boolean) {
+      desktop.matches = wide;
+      desktop.dispatchEvent(new win.Event("change"));
+    },
     setSong(next: object | null) {
       song = next;
     },
@@ -248,6 +302,152 @@ test("the track replaces the brand in the toolbar only while the reader is visib
     await resume(device);
     expect(get("brand").hidden).toBe(false);
     expect(get("song").hidden).toBe(true);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+test("the first library opening reserves space while the list and passport resolve separately", async () => {
+  const css = await Bun.file("dist/style.css").text();
+  for (const [width, height] of [[393, 852], [1440, 900]]) {
+    const list = Promise.withResolvers<void>();
+    const passport = Promise.withResolvers<void>();
+    const server = libraryServer({ id: "1", title: "La canción", artist: "Artista" });
+    server.pendingLibrary = list.promise;
+    server.pendingPassport = passport.promise;
+    const { get, win, doc, setDesktop } = await fixture(null, undefined, undefined, undefined, undefined, server);
+    try {
+      win.happyDOM.setViewport({ width, height });
+      win.happyDOM.settings.disableComputedStyleRendering = false;
+      const style = doc.createElement("style");
+      style.textContent = css;
+      doc.head.append(style);
+      setDesktop(width >= 900);
+      get("library").click();
+      await Bun.sleep(10);
+      const measure = () => {
+        const summary = win.getComputedStyle(get("passport-summary"));
+        const panels = win.getComputedStyle(get("panels"));
+        return {
+          height: win.getComputedStyle(get("sheet")).height,
+          scroll: panels.overflowY,
+          gutter: panels.getPropertyValue("scrollbar-gutter"),
+          summary: [summary.display, summary.minHeight],
+        };
+      };
+      const first = measure();
+      expect(first.height).toBeTruthy();
+      expect(first.scroll).toBe("auto");
+      expect(first.gutter).toBe("stable");
+      expect(first.summary).toEqual(["block", "16px"]);
+      expect(get("items").textContent).toBe("Cargando…");
+      expect(get("passport-summary").textContent).toBe("");
+      get("new").focus();
+      list.resolve();
+      await Bun.sleep(15);
+      expect(get("items").textContent).toContain("La canción");
+      expect(measure()).toEqual(first);
+      passport.resolve();
+      await Bun.sleep(15);
+      expect(get("passport-summary").textContent).toBe("0 de 30 pasajeros");
+      expect(measure()).toEqual(first);
+      expect(doc.activeElement).toBe(get("new"));
+      get("open-passport").click();
+      expect(measure().height).not.toBe(first.height);
+      get("up").click();
+      expect(measure()).toEqual(first);
+    } finally {
+      list.resolve();
+      passport.resolve();
+      await win.happyDOM.close();
+    }
+  }
+});
+test("the passport updates live, hides unknown outfits and keeps the library navigation intact", async () => {
+  const server = libraryServer();
+  const sockets = new Set<(event: object) => void>();
+  server.socket = class {
+    readyState = 0;
+    onmessage?: (message: { data: string }) => void;
+    emit = (event: object) => this.onmessage?.({ data: JSON.stringify(event) });
+    constructor() { sockets.add(this.emit); }
+    close() { sockets.delete(this.emit); }
+  };
+  const { get, win, controls } = await fixture(null, undefined, undefined, undefined, undefined, server,
+    undefined, { date: +new Date(2026, 11, 20, 12) });
+  try {
+    get("library").click();
+    get("open-passport").click();
+    await Bun.sleep(20);
+    const seats = get("passenger-grid").children;
+    expect(seats.length).toBe(30);
+    const note = get("passport-today");
+    expect(get("passenger-grid").nextElementSibling).toBe(note);
+    expect(note.hidden).toBeFalse();
+    expect(note.textContent).toBe("Disponibles por tiempo limitado");
+    expect(seats[0].getAttribute("aria-describedby")).toBe(note.id);
+    expect(get("passenger-grid").querySelectorAll("button[data-today]")).toHaveLength(5);
+    expect(get("passport-empty").hidden).toBeFalse();
+    expect(get("passenger-number").textContent).toBe("0 de 30");
+    expect(seats[0].getAttribute("aria-label")).not.toContain("Kappa");
+    seats[0].click();
+    expect(get("rail-ticket").hidden).toBeTrue();
+    expect(get("sheet-title").textContent).toBe("Pasajero 01");
+    const designs = get("designs").children;
+    expect(designs.length).toBe(6);
+    expect(designs[5].getAttribute("aria-pressed")).toBe("true");
+    expect(get("seasonal-dates").textContent).toContain("Puede aparecer hoy");
+    designs[5].click();
+    expect(get("design-name").textContent).toBe("Por descubrir");
+    expect(get("blank-ticket").hidden).toBeFalse();
+    expect(get("seasonal-hint").hidden).toBeFalse();
+    expect(get("seasonal-clue").textContent).toBe("Al sonar los villancicos");
+    expect(get("seasonal-dates").textContent).toContain("20");
+    expect(get("seasonal-dates").textContent).toContain("26");
+    expect(designs[5].getAttribute("aria-describedby")).toBe("seasonal-hint");
+    expect(designs[5].hasAttribute("data-seasonal")).toBeTrue();
+    expect(get("passenger").textContent).not.toContain("Papá Kappa");
+    designs[3].click();
+    expect(get("seasonal-hint").hidden).toBeTrue();
+    expect(get("blank-label").hidden).toBeFalse();
+    designs[5].click();
+    expect(get("seasonal-hint").hidden).toBeFalse();
+    expect(sockets.size).toBeGreaterThan(0);
+    server.passport = { version: 1, entries: [
+      { id: "kappa", look: 5, at: Date.UTC(2026, 11, 19, 23, 34), zone: -60,
+        title: "上を向いて歩こう", artist: "坂本九", side: "right", season: "winter", track: "y".repeat(22) },
+    ] };
+    for (const receive of sockets) receive({ type: "passport", ...server.passport, edition: passportEdition });
+    expect(get("design-name").textContent).toBe("Papá Kappa");
+    expect(get("seasonal-hint").hidden).toBeTrue();
+    expect(designs[5].hasAttribute("data-seasonal")).toBeFalse();
+    expect(designs[5].hasAttribute("aria-describedby")).toBeFalse();
+    expect(get("sheet-title").textContent).toBe("Kappa");
+    expect(get("design-count").textContent).toBe("1 de 6 diseños");
+    expect(get("trip-title").textContent).toBe("上を向いて歩こう");
+    expect(get("trip-artist").textContent).toBe("坂本九");
+    expect(get("rail-ticket").textContent).not.toContain("Primer viaje");
+    expect(get("rail-ticket").contains(get("ticket-grain"))).toBeTrue();
+    expect(get("trip-date").getAttribute("datetime")).toBe("2026-12-20");
+    expect(get("blank-ticket").hidden).toBeTrue();
+    expect(get("rail-ticket").hidden).toBeFalse();
+    designs[3].click();
+    expect(get("passenger").textContent).not.toContain("dorado");
+    expect(get("rail-ticket").hidden).toBeTrue();
+    expect(get("trip-title").textContent).toBe("");
+    get("up").click();
+    await Bun.sleep(10);
+    expect(get("passport").hidden).toBeFalse();
+    expect(get("design-number").textContent).toBe("1 de 160");
+    expect(get("passport-empty").hidden).toBeTrue();
+    seats[0].click();
+    expect(get("design-name").textContent).toBe("Papá Kappa");
+    get("up").click();
+    get("up").click();
+    await Bun.sleep(10);
+    expect(get("saved").hidden).toBeFalse();
+    expect(get("passport-summary").textContent).toBe("1 de 30 pasajeros");
+    expect(controls).toHaveLength(0);
+    get("close").click();
   } finally {
     await win.happyDOM.close();
   }
@@ -480,6 +680,94 @@ async function resume({ doc, win }: Awaited<ReturnType<typeof fixture>>) {
   await Bun.sleep(30);
 }
 
+test("resizing into the desktop player preserves the verse, cover and mobile drawer preference", async () => {
+  const image = "https://i.scdn.co/image/normal";
+  const imageLarge = "https://i.scdn.co/image/large";
+  const device = await fixture(
+    { ...song, image, imageLarge, position: 15000 }, { ...saved, source: "Personal", plain: "" },
+  );
+  const { get, win, doc, setDesktop, controls } = device;
+  try {
+    const phone = "(orientation: landscape) and (min-width: 540px) and (max-height: 600px) and (pointer: coarse)";
+    expect(device.layoutQuery.split(", ").at(-1)).toBe(phone);
+    expect(await Bun.file("dist/style.css").text()).toContain(phone);
+    const point = touchProgress(device);
+    point("pointerdown", 16);
+    point("pointercancel", 16);
+    const verse = get("lines").querySelector(".active")!;
+    const canvas = get("player").querySelector(".rail-scene canvas");
+    const header = doc.querySelector("header")!;
+    const art = get("art");
+    expect(verse?.textContent).toBe("Two");
+    expect(art.getAttribute("src")).toBe(image);
+    expect(get("lyric-view").hidden).toBeTrue();
+    get("controls-toggle").click();
+    expect(get("playback").hidden).toBeTrue();
+    setDesktop(true);
+    expect(header.contains(get("song"))).toBeFalse();
+    expect(get("player").contains(get("song"))).toBeTrue();
+    expect(get("brand").hidden).toBeFalse();
+    expect(get("tools-toggle").hidden).toBeTrue();
+    expect(get("tools").hidden).toBeFalse();
+    expect(get("controls-toggle").hidden).toBeTrue();
+    expect(get("playback").hidden).toBeFalse();
+    expect(art.getAttribute("src")).toBe(imageLarge);
+    doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape" }));
+    get("scroll").dispatchEvent(new win.PointerEvent("pointerdown", { bubbles: true }));
+    expect(get("tools").hidden).toBeFalse();
+    const view = get("lyric-view");
+    expect(view.hidden).toBeFalse();
+    expect(view.dataset.view).toBe("both");
+    view.click();
+    expect(view.dataset.view).toBe("plain");
+    view.click();
+    expect(get("lines").inert).toBeTrue();
+    expect(get("source").hidden).toBeTrue();
+    view.click();
+    expect(get("lines").inert).toBeFalse();
+    expect(get("source").hidden).toBeFalse();
+    expect(get("lines").querySelector(".active")).toBe(verse);
+    expect(get("player").querySelector(".rail-scene canvas")).toBe(canvas);
+    setDesktop(false);
+    expect(header.contains(get("song"))).toBeTrue();
+    expect(get("brand").hidden).toBeTrue();
+    expect(get("tools-toggle").hidden).toBeFalse();
+    expect(get("tools").hidden).toBeTrue();
+    expect(get("lyric-view").hidden).toBeTrue();
+    expect(get("controls-toggle").hidden).toBeFalse();
+    expect(get("playback").hidden).toBeTrue();
+    expect(art.getAttribute("src")).toBe(image);
+    expect(get("lines").querySelector(".active")).toBe(verse);
+    expect(controls).toEqual([]);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("desktop falls back to the small cover, then the vinyl, and hides lyric views for instrumentals", async () => {
+  const image = "https://i.scdn.co/image/normal";
+  const device = await fixture({ ...song, image, imageLarge: image + "-large" }, saved);
+  const { get, win, setSong, setDesktop } = device;
+  try {
+    setDesktop(true);
+    const art = get("art");
+    art.dispatchEvent(new win.Event("error"));
+    expect(art.getAttribute("src")).toBe(image);
+    expect(get("spotify").hidden).toBeFalse();
+    art.dispatchEvent(new win.Event("error"));
+    expect(get("spotify").hidden).toBeTrue();
+    expect(get("song").querySelector(".sleeve")).toBeTruthy();
+    setSong({ ...song, id: "v".repeat(22), title: "Dawn (Instrumental)", image });
+    await resume(device);
+    expect(get("spotify").hidden).toBeFalse();
+    expect(get("lyric-view").hidden).toBeTrue();
+    expect(get("player").querySelector(".rail-scene.instrumental")).toBeTruthy();
+    expect(get("playback").hidden).toBeFalse();
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
 test("the tools caret reveals the existing actions and Escape returns focus to the caret", async () => {
   const { get, doc, win } = await fixture(song, saved);
   try {
@@ -516,7 +804,7 @@ test("the tools caret reveals the existing actions and Escape returns focus to t
   }
 });
 
-test("folding playback keeps the song and return-to-verse button live across tracks", async () => {
+test("non-pointer activation keeps the drawer and return-to-verse button accessible across tracks", async () => {
   const device = await fixture(song, saved);
   const { get, win, controls, setSong } = device;
   try {
@@ -548,33 +836,77 @@ test("folding playback keeps the song and return-to-verse button live across tra
   }
 });
 
-test("taps hint at the drawer and dragging a transport button never sends playback commands", async () => {
-  const { get, win, controls } = await fixture(song, saved);
+function drawerGesture({ win }: Awaited<ReturnType<typeof fixture>>) {
+  return (target: HTMLElement, dy = 0, dx = 0, end = "pointerup") => {
+    for (const type of ["pointerdown", "pointermove", end]) {
+      target.dispatchEvent(new win.PointerEvent(type, {
+        bubbles: true,
+        pointerId: 4, pointerType: "touch", isPrimary: true, button: 0,
+        clientX: 195 + (type === "pointerdown" ? 0 : dx),
+        clientY: 620 + (type === "pointerdown" ? 0 : dy),
+      }));
+    }
+    // WebKit may send a compatibility click after a touch, even after a drag.
+    if (end === "pointerup")
+      target.dispatchEvent(new win.MouseEvent("click", { detail: 1, bubbles: true }));
+  };
+}
+
+test("transport taps with small finger movements send one command and never show the handle", async () => {
+  const device = await fixture(song, saved);
+  const { get, win, controls } = device;
+  const gesture = drawerGesture(device);
+  try {
+    const footer = get("controls-toggle").parentElement!;
+    for (const [id, dy, dx] of [
+      ["play", 0, 0], ["play", 9, 2], ["previous", -3, 9], ["skip", 2, -8],
+    ] as const) {
+      gesture(get(id), dy, dx);
+      await Bun.sleep(10);
+      expect(footer.hasAttribute("data-hint")).toBe(false);
+      expect(get("playback").hidden).toBe(false);
+    }
+    expect(controls).toEqual(
+      ["play", "pause", "previous", "next"].map((action) => ({ id: song.id, action })),
+    );
+    expect(win.localStorage.getItem("playback-collapsed")).toBeNull();
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("only vertical drags change the drawer, even if a click follows release", async () => {
+  const device = await fixture(song, saved);
+  const { get, win, controls } = device;
+  const swipe = drawerGesture(device);
   try {
     const handle = get("controls-toggle");
     const footer = handle.parentElement!;
-    const swipe = (target: HTMLElement, dy: number, cancel = false) => {
-      for (const type of ["pointerdown", "pointermove", cancel ? "pointercancel" : "pointerup"]) {
-        target.dispatchEvent(new win.PointerEvent(type, {
-          bubbles: true,
-          pointerId: 4, pointerType: "touch", isPrimary: true, button: 0,
-          clientX: 195, clientY: 620 + (type === "pointerdown" ? 0 : dy),
-        }));
-      }
-      if (!cancel) target.dispatchEvent(new win.MouseEvent("click", { detail: 1, bubbles: true }));
-    };
     expect(footer.hasAttribute("data-hint")).toBe(false);
-    swipe(get("elapsed"), 0);
+    swipe(get("elapsed"));
     expect(footer.hasAttribute("data-hint")).toBe(true);
-    swipe(get("transport"), 60, true);
+    swipe(handle);
+    handle.dispatchEvent(new win.PointerEvent("click", {
+      bubbles: true, detail: 0, pointerType: "touch",
+    }));
     expect(get("playback").hidden).toBe(false);
-    swipe(handle, 12);
+    swipe(get("transport"), 60, 0, "pointercancel");
+    swipe(handle, 60, 0, "lostpointercapture");
+    swipe(get("previous"), 35, 70);
     expect(get("playback").hidden).toBe(false);
-    swipe(get("play"), 80);
+    swipe(handle, 27);
+    expect(get("playback").hidden).toBe(false);
+    swipe(get("play"), 28);
     expect(get("playback").hidden).toBe(true);
+    swipe(handle);
+    swipe(handle, -8);
+    expect(get("playback").hidden).toBe(true);
+    expect(win.localStorage.getItem("playback-collapsed")).toBe("yes");
     swipe(handle, -70);
     expect(get("playback").hidden).toBe(false);
     expect(controls).toEqual([]);
+    swipe(get("skip"));
+    expect(controls).toEqual([{ id: song.id, action: "next" }]);
   } finally {
     await win.happyDOM.close();
   }
@@ -955,6 +1287,8 @@ test("a YouTube clipboard paste can be undone, pasted natively and saved with it
     await Bun.sleep(30);
     expect(stored().target).toBe(song.id);
     expect(stored().synced).toBe(lrc);
+    expect(stored().plain).toStartWith("[re:Yomi YouTube]\n");
+    expect(parseLrc(stored().plain)).toHaveLength(3);
     expect(get("source").innerText).toContain("Aproximada");
     expect(get("lines").textContent).not.toContain("segundos");
     get("lines").querySelector<HTMLElement>("p:last-child")!.click();
@@ -1047,7 +1381,7 @@ test("Japanese and English workers render one verse together and keep independen
   const mixed = "君と Happy Birthday、東京！";
   const initial = {
     ...saved, source: "Personal", plain: "",
-    synced: "[00:07] <00:07>君と <00:08>Happy <00:09>Birthday、<00:10>東<00:10.50>京！ <00:11>\n[00:12]I love you\n[00:18]朝の歌",
+    synced: "[00:07] <00:07>君と <00:08>Hap<00:08.50>py <00:09>Birthday、<00:10>東<00:10.50>京！ <00:11>\n[00:12]I love you\n[00:18]朝の歌",
   };
   const { get, win, controls } = await fixture(
     song, initial, undefined, undefined, undefined, undefined,
@@ -1078,6 +1412,9 @@ test("Japanese and English workers render one verse together and keep independen
     get("katakana").click();
     expect(lines.querySelector(".phonetic")).toBeNull();
     expect(rows[0].querySelectorAll("rt")).toHaveLength(2);
+    expect(rows[0].querySelectorAll(".syllable")).toHaveLength(5);
+    expect([...rows[0].querySelectorAll(".syllable")].slice(1, 3).map(n => n.textContent))
+      .toEqual(["Hap", "py "]);
     const copy = rows[0].cloneNode(true);
     copy.querySelectorAll("rt").forEach((r) => r.remove());
     expect(copy.textContent).toBe(mixed);
@@ -1634,7 +1971,7 @@ test("only empty lyric space toggles the landscape, including the end of each wr
     expect(scene.querySelector("canvas")).toBe(canvas);
     lines.click();
     expect(scene.classList.contains("scenery")).toBe(true);
-    expect(win.localStorage.getItem("lyric-background")).toBe("on");
+    expect(win.localStorage.getItem("lyric-background")).toBe("scenery");
     get("scroll").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
     expect(scene.matches(".backdrop:not(.plain)")).toBe(true);
     expect(controls).toHaveLength(1);
@@ -1911,4 +2248,422 @@ test("manual timestamps and free text never trigger cloud jobs", async () => {
     await win.happyDOM.close();
   }
   expect(jobs).toBe(0);
+});
+
+// Keep the production PWA, the two storage areas and the edit dialog real.
+// The tokenizer here returns the same two tokens on each device.
+const readingSample = {
+  ...saved,
+  id: "00000000-0000-4000-8000-000000000002",
+  source: "Personal", plain: "", synced: "[00:03]空色\n[00:18]海",
+};
+const sky = JSON.stringify(["空色", 0, "空"]);
+const shade = JSON.stringify(["空色", 1, "色"]);
+function readingDevice(
+  server: ReturnType<typeof libraryServer>,
+  current: object | null = song,
+  legacy?: Record<string, string>,
+) {
+  class Tokens {
+    onmessage?: (event: any) => void;
+    postMessage({ id, lines }: any) {
+      const result = lines.map((line: string) => Array.from(line, text => ({
+        text, reading: text === "空" ? "そら" : text === "色" ? "いろ" : "うみ",
+      })));
+      queueMicrotask(() => this.onmessage?.({ data: { id, result } }));
+    }
+  }
+  return fixture(current, undefined, undefined, undefined, undefined, server,
+    { Worker: Tokens as any, katakana: false, legacy });
+}
+type ReadingDevice = Awaited<ReturnType<typeof readingDevice>>;
+function displayed(device: ReadingDevice) {
+  return [...device.get("lines").querySelectorAll("rt")].map(rt => rt.textContent);
+}
+function correct({ get, win }: ReadingDevice, index: number, reading: string) {
+  get("settings").click();
+  get("edit").click();
+  get("lines").querySelectorAll<HTMLElement>("ruby")[index].click();
+  expect(get("reading").hidden).toBe(false);
+  if (!reading) get("reset").click();
+  else {
+    (get("kana") as any).value = reading;
+    get("fix").dispatchEvent(new win.Event("submit", { cancelable: true }));
+  }
+}
+test("furigana edits and resets travel live between devices without fetching lyrics again", async () => {
+  const server = libraryServer(readingSample);
+  server.socket = class {
+    readyState = 0;
+    onmessage?: (message: { data: string }) => void;
+    emit = (event: object) => this.onmessage?.({ data: JSON.stringify(event) });
+    constructor() { server.readingPackets.add(this.emit); }
+    close() { server.readingPackets.delete(this.emit); }
+  };
+  const a = await readingDevice(server), b = await readingDevice(server);
+  try {
+    const verse = b.get("lines").firstElementChild;
+    expect(displayed(a)).toEqual(["そら", "いろ", "うみ"]);
+    correct(a, 0, "クウ");
+    await Bun.sleep(10);
+    expect(displayed(b)).toEqual(["くう", "いろ", "うみ"]);
+    correct(b, 1, "しき");
+    await Bun.sleep(10);
+    expect(displayed(a)).toEqual(["くう", "しき", "うみ"]);
+    correct(a, 0, "");
+    await Bun.sleep(10);
+    expect(displayed(b)).toEqual(["そら", "しき", "うみ"]);
+    expect(b.get("lines").firstElementChild).toBe(verse);
+    expect(server.stateReads).toBe(2);
+    expect(b.controls).toHaveLength(0);
+    expect(server.readings.get(song.id)?.values).toEqual({ [sky]: null, [shade]: "しき" });
+  } finally {
+    await a.win.happyDOM.close();
+    await b.win.happyDOM.close();
+  }
+});
+
+test("legacy readings migrate on launch, including inactive tracks, and cannot revive a reset", async () => {
+  const server = libraryServer(readingSample);
+  const other = "A".repeat(22);
+  server.readings.set(song.id, { version: 3, values: { [sky]: null } });
+  const a = await readingDevice(server, song, {
+    [song.id]: JSON.stringify({ [sky]: "くう", [shade]: "しき" }),
+    [other]: JSON.stringify({ [sky]: "から" }),
+  });
+  const b = await readingDevice(server);
+  try {
+    expect(displayed(a)).toEqual(["そら", "しき", "うみ"]);
+    expect(displayed(b)).toEqual(displayed(a));
+    expect(server.readings.get(other)?.values).toEqual({ [sky]: "から" });
+    expect(server.readings.get(song.id)?.version).toBe(4);
+  } finally {
+    await a.win.happyDOM.close();
+    await b.win.happyDOM.close();
+  }
+});
+
+test("offline furigana retry merges distinct words and a delayed reply cannot undo a newer edit", async () => {
+  const server = libraryServer(readingSample);
+  const a = await readingDevice(server), b = await readingDevice(server);
+  try {
+    server.offlineReadings = true;
+    correct(a, 0, "くう");
+    expect(displayed(a)[0]).toBe("くう");
+    await Bun.sleep(10);
+    expect(a.get("notice").innerText).toContain("Falta sincronizarla");
+    server.offlineReadings = false;
+    correct(b, 1, "しき");
+    await Bun.sleep(10);
+    let unblock!: () => void;
+    server.pendingReading = new Promise(resolve => { unblock = resolve; });
+    a.win.dispatchEvent(new a.win.Event("online"));
+    correct(a, 0, "から");
+    server.pendingReading = undefined;
+    unblock();
+    await Bun.sleep(40);
+    await resume(b);
+    expect(displayed(b)).toEqual(["から", "しき", "うみ"]);
+    expect(displayed(a)).toEqual(displayed(b));
+  } finally {
+    await a.win.happyDOM.close();
+    await b.win.happyDOM.close();
+  }
+});
+
+for (const target of ["", song.id]) {
+  test("saved lyrics use the same readings when opened manually, target " + (target || "unbound"), async () => {
+    const server = libraryServer({ ...readingSample, target });
+    const a = await readingDevice(server, null);
+    const b = await readingDevice(server, target ? song : null);
+    const open = async ({ get }: ReadingDevice) => {
+      get("library").click();
+      await Bun.sleep(20);
+      get("items").querySelector("button")!.click();
+      await Bun.sleep(20);
+      get("read").click();
+      await Bun.sleep(20);
+    };
+    try {
+      await open(a);
+      correct(a, 0, "くう");
+      await Bun.sleep(10);
+      if (target) await resume(b);
+      else await open(b);
+      expect(displayed(b)).toEqual(["くう", "いろ", "うみ"]);
+      expect([...server.readings.keys()]).toEqual([target || readingSample.id]);
+    } finally {
+      await a.win.happyDOM.close();
+      await b.win.happyDOM.close();
+    }
+  });
+}
+
+test("all language settings relabel the player live without touching the song, controls, saved lyrics or markup", async () => {
+  const own = { ...saved, source: "Personal", plain: "", synced: "[00:02]Ajustes\n[00:06]Guardar\n[00:11]Idioma" };
+  const device = await fixture(
+    { ...song, title: "Letra", artist: "Idioma" }, own,
+    undefined, undefined, undefined, undefined, undefined,
+    { languages: ["nl-NL", "ca-ES", "ja"] },
+  );
+  const { win, get, doc, navigator, controls, stored } = device;
+  try {
+    const choose = (code: string) => {
+      const picker = get("language") as any;
+      picker.value = code;
+      picker.dispatchEvent(new win.Event("change", { bubbles: true }));
+    };
+    const row = get("lines").children[0];
+    const scene = doc.querySelector(".rail-scene canvas");
+    expect(doc.documentElement.lang).toBe("ca");
+    get("settings").click();
+    const picker = get("language") as any;
+    expect(picker.options.length).toBe(Object.keys(languages).length + 1);
+    expect(picker.value).toBe("");
+    expect(picker.options[0].textContent).toContain("Català");
+    const credits = get("credits");
+    expect(credits.nextElementSibling).toBe(get("disconnect"));
+    expect(credits.getAttribute("href")).toBe("https://www.fvila.dev/work/yomi/");
+    expect(credits.getAttribute("target")).toBe("_blank");
+    expect(credits.getAttribute("rel")).toContain("noreferrer");
+    for (const [language, catalog] of Object.entries(translations)) {
+      choose(language);
+      expect(credits.textContent?.trim()).toBe(catalog["Créditos"]);
+      expect(doc.documentElement.lang).toBe(language);
+      expect(doc.title).toBe(catalog["Yomi · Letras"]);
+      expect(get("sheet-title").textContent).toBe(catalog["Ajustes"]);
+      expect(get("language").getAttribute("aria-label")).toBe(catalog["Idioma"]);
+      expect(get("play").getAttribute("aria-label")).toBe(catalog["Reproducir"]);
+      expect(get("bookmark").getAttribute("aria-label")).toBe(catalog["Ver letra guardada"]);
+      expect(get("word-effects-note").textContent).toBe(catalog["Algunas palabras se animan al sonar"]);
+      expect(get("source").innerText).toBe(catalog["Personal"] + " · " + catalog["Sincronizada"]);
+      expect(get("tools-toggle").getAttribute("aria-label")).toBe(catalog["Mostrar herramientas"]);
+      expect(get("body").getAttribute("placeholder")).toBe(catalog["Pega aquí la letra"]);
+      expect(get("setup").querySelector("p")!.textContent).toBe(
+        catalog["Añade esta dirección en {link} como Redirect URI."].replace("{link}", "Spotify Developers"),
+      );
+      expect(get("setup").querySelectorAll("a")).toHaveLength(1);
+      expect(win.localStorage.getItem("yomi:language")).toBe(language);
+      expect(get("title").textContent).toBe("Letra");
+      expect(get("artist").textContent).toBe("Idioma");
+      expect(get("lines").children[0]).toBe(row);
+      expect(get("lines").textContent).toBe("AjustesGuardarIdioma");
+      expect(doc.querySelector(".rail-scene canvas")).toBe(scene);
+      expect(get("close").querySelector("svg")).toBeTruthy();
+    }
+    choose("es");
+    expect(get("sheet-title").textContent).toBe("Ajustes");
+    expect(credits.textContent?.trim()).toBe("Créditos");
+    navigator.languages = ["ja-JP"];
+    win.dispatchEvent(new win.Event("languagechange"));
+    expect(doc.documentElement.lang).toBe("es");
+    expect(picker.options[0].textContent).toBe("Automático (日本語)");
+    choose("");
+    expect(doc.documentElement.lang).toBe("ja");
+    expect(win.localStorage.getItem("yomi:language")).toBeNull();
+    navigator.languages = ["zh-HK"];
+    win.dispatchEvent(new win.Event("languagechange"));
+    expect(doc.documentElement.lang).toBe("zh-Hant");
+    expect(stored()).toEqual(own);
+    expect(controls).toHaveLength(0);
+    expect(device.searches()).toBe(0);
+    get("close").click();
+    row.click();
+    expect(controls).toEqual([{ action: "seek", id: song.id, position: 2000 }]);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("the selected language is used on startup, in seasonal clues, the library and lyric editor", async () => {
+  const device = await fixture(song, { ...saved, source: "Personal", plain: "" },
+    undefined, undefined, undefined, undefined, undefined,
+    { language: "ja", languages: ["es-ES"] });
+  const { get, win, doc } = device;
+  try {
+    expect(doc.documentElement.lang).toBe("ja");
+    expect(get("library").getAttribute("aria-label")).toBe(translations.ja["Biblioteca"]);
+    get("library").click();
+    get("open-passport").click();
+    await Bun.sleep(15);
+    get("passenger-grid").children[3].click();
+    get("designs").children[4].click();
+    expect(get("seasonal-clue").textContent).toBe(translations.ja["Cuando florecen los cerezos"]);
+    const ja = new Intl.DateTimeFormat("ja", { day: "numeric", month: "short" });
+    expect(get("seasonal-dates").textContent).toContain(
+      ja.formatRange(new Date(2026, 2, 25), new Date(2026, 3, 7)),
+    );
+    expect(get("design-name").textContent).toBe(translations.ja["Por descubrir"]);
+    get("close").click();
+    get("settings").click();
+    get("resync").click();
+    expect(get("sheet-title").textContent).toBe(translations.ja["Editar letra"]);
+    expect(get("submit").textContent).toBe(translations.ja["Guardar"]);
+    expect((get("body") as any).value).toBe(saved.synced);
+    expect(get("binding").textContent).toContain(song.title);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("the landscape-only preference survives new lyrics, a modal, an instrumental and a cold launch", async () => {
+  const other = { ...song, id: "h".repeat(22) };
+  const server = libraryServer({ ...saved, source: "Personal", plain: "" });
+  const device = await fixture(song, undefined, async () => ref, undefined, undefined, server,
+    undefined, { view: "scenery" });
+  const { get, win, doc, controls, setSong } = device;
+  try {
+    const canvas = doc.querySelector(".scenery canvas");
+    const scenic = () => {
+      expect(get("lines").inert).toBe(true);
+      expect(get("scroll").tabIndex).toBe(0);
+      expect(get("scroll").getAttribute("role")).toBe("button");
+      expect(doc.querySelector(".scenery canvas")).toBe(canvas);
+      expect(get("source").hidden).toBe(true);
+    };
+    scenic();
+    get("settings").click();
+    setSong(other);
+    await resume(device);
+    expect(get("sheet").hasAttribute("open")).toBeTrue();
+    expect(get("lines").children.length).toBe(3);
+    scenic();
+    get("close").click();
+    setSong({ ...song, id: "v".repeat(22), title: "Dusk - Instrumental" });
+    await resume(device);
+    expect(doc.querySelector(".instrumental canvas")).toBe(canvas);
+    setSong(song);
+    await resume(device);
+    scenic();
+    expect(controls).toHaveLength(0);
+    expect(device.flags.size).toBe(0);
+    get("scroll").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
+    expect(get("lines").inert).toBeFalse();
+    expect(doc.querySelector(".backdrop canvas")).toBe(canvas);
+    expect(win.localStorage.getItem("lyric-background")).toBe("on");
+    expect(get("lines").querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("a partial user recording chooses matching verses before cloud analysis and keeps manual offsets and word marks", async () => {
+  const raw = "[00:06]One!\nTwo words!\n[00:16]Three";
+  const rich = "[00:04]One\n[00:09]Two <00:10.50>words\n[00:14]Three";
+  let jobs = 0;
+  const device = await fixture(song,
+    { ...saved, plain: raw },
+    async () => [
+      { ...song, id: 10, synced: "[00:05]Different\n[00:10]Version" },
+      { ...song, id: 11, duration: song.duration + 1000, synced: rich },
+    ],
+    undefined, async () => { jobs++; return {}; });
+  const { get, win, controls } = device;
+  try {
+    expect(device.searches()).toBe(1);
+    expect(jobs).toBe(0);
+    expect(get("source").innerText).toContain("Sincronizada");
+    expect(get("lines").children[1].textContent).toBe("Two words!");
+    expect(get("lines").children[1].querySelectorAll(".syllable")).toHaveLength(2);
+    get("lines").children[1].click();
+    expect(controls).toEqual([{ action: "seek", id: song.id, position: 11000 }]);
+    expect(device.stored().plain).toBe(raw);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("a language change preserves a draft across the stacked editor, confirmation and library", async () => {
+  const { win, get, navigator, controls } = await fixture(null);
+  const language = (code: string) => {
+    navigator.languages = [code];
+    win.dispatchEvent(new win.Event("languagechange"));
+  };
+  try {
+    get("library").click();
+    await Bun.sleep(15);
+    expect(get("items").textContent).toBe("Aún no hay letras guardadas.");
+    get("new").click();
+    const area = get("body") as any;
+    area.value = "Letra\nGuardar\n君と";
+    area.dispatchEvent(new win.Event("input"));
+    area.focus();
+    area.setSelectionRange(3, 5);
+    language("fr");
+    expect(get("sheet-title").textContent).toBe(translations.fr["Nueva letra"]);
+    expect(get("submit").textContent).toBe(translations.fr.Guardar);
+    expect([area.selectionStart, area.selectionEnd]).toEqual([3, 5]);
+    get("close").click();
+    language("ja");
+    expect(get("sheet-title").textContent).toBe(translations.ja["¿Descartar los cambios?"]);
+    expect(get("accept").textContent).toBe(translations.ja.Descartar);
+    expect(get("items").textContent).toBe(translations.ja["Aún no hay letras guardadas."]);
+    get("cancel").click();
+    expect(get("sheet-title").textContent).toBe(translations.ja["Nueva letra"]);
+    expect(area.value).toBe("Letra\nGuardar\n君と");
+    expect(controls).toHaveLength(0);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("an active word fills in place and follows a drag in both directions", async () => {
+  const device = await fixture(song, {
+    ...saved, source: "Personal", plain: "",
+    synced: "[00:03]Un <00:04>tren <00:05>azul<00:06>\n[00:07]En el mar",
+  }, undefined, undefined, undefined, undefined, undefined, { motion: true });
+  const { get, win } = device;
+  try {
+    const point = touchProgress(device);
+    const line = get("lines").children[0];
+    const train = line.querySelectorAll(".syllable")[1] as any;
+    const progress = () => train.style.getPropertyValue("--sung");
+    point("pointerdown", 4.25);
+    expect(train.classList.contains("sweep")).toBeTrue();
+    expect(progress()).toBe("25%");
+    point("pointermove", 4.75);
+    expect(progress()).toBe("75%");
+    point("pointermove", 4.5);
+    expect(progress()).toBe("50%");
+    expect(line.querySelector(".singing")).toBe(train);
+    expect(line.textContent).toBe("Un tren azul");
+    point("pointermove", 5.1);
+    expect(progress()).toBe("");
+    point("pointercancel", 5.1);
+    expect(device.controls).toHaveLength(0);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("a season inside a line follows its inferred sung word in both directions", async () => {
+  const { createWordClock } = await import("./src/word-clock");
+  const synced = "[00:04]春の日\n[00:10]空を見る\n[00:14]思い出す夏の日\n[00:17]風に舞う\n[00:20]秋の日";
+  const rows = parseLrc(synced);
+  const summer = createWordClock(rows)(2, rows[3].ms).onset(rows[2].text.indexOf("夏"));
+  expect(summer).toBeGreaterThan(rows[2].ms);
+  const device = await fixture(
+    { ...song, title: "上を向いて歩こう" },
+    { ...saved, source: "Personal", plain: "", synced },
+    undefined, undefined, undefined, undefined, undefined, { motion: true },
+  );
+  try {
+    const point = touchProgress(device);
+    const lines = device.get("lines");
+    const singing = () => lines.querySelector(".active .singing")?.textContent;
+    const before = (summer - 1) / 1000;
+    point("pointerdown", before);
+    expect(singing()).toContain("す");
+    expect(lines.dataset.season).toBe("spring");
+    point("pointermove", summer / 1000);
+    expect(singing()).toContain("夏");
+    expect(lines.dataset.season).toBe("summer");
+    point("pointermove", before);
+    expect(singing()).toContain("す");
+    expect(lines.dataset.season).toBe("spring");
+    point("pointercancel", before);
+    expect(device.controls).toHaveLength(0);
+  } finally {
+    await device.win.happyDOM.close();
+  }
 });
