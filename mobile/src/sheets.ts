@@ -1,3 +1,4 @@
+import { sheetDrag } from "./sheet-drag";
 import { t } from "./i18n";
 import type { Message } from "./locales/catalog";
 export function sheets(sheet: HTMLDialogElement) {
@@ -175,25 +176,7 @@ export function sheets(sheet: HTMLDialogElement) {
     )
       dismiss(true);
   };
-  let y: number | undefined,
-    dy = 0;
-  handle.onpointerdown = (e) => {
-    if ((e.target as Element).closest("button") || pending) return;
-    y = e.clientY;
-    dy = 0;
-    handle.setPointerCapture?.(e.pointerId);
-  };
-  handle.onpointermove = (e) => {
-    if (y === undefined) return;
-    dy = Math.max(0, e.clientY - y);
-    sheet.style.transform = "translateY(" + dy + "px)";
-  };
-  handle.onpointerup = handle.onpointercancel = (e) => {
-    if (y === undefined) return;
-    sheet.style.transform = "";
-    y = undefined;
-    if (e.type === "pointerup" && dy > 85) dismiss(true);
-  };
+  sheetDrag(sheet, handle, () => dismiss(true), () => pending);
   return {
     bind,
     label,

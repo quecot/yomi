@@ -1,0 +1,15 @@
+---
+import Layout from "../Layout.astro";
+import Privacy from "../Privacy.astro";
+import { privacy } from "../privacy-content";
+import { readFile } from "node:fs/promises";
+const { version } = JSON.parse(await readFile("public/version.json", "utf8"));
+---
+<Layout login title={privacy.label}>
+  <article class="privacy-page">
+    <h1>{privacy.title}</h1>
+    <Privacy/>
+    <a class="privacy-return" href="/">Yomi</a>
+  </article>
+  <script is:inline src={"/access.js?v="+version} defer></script>
+</Layout>

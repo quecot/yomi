@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises"
 const {version}=JSON.parse(await readFile("public/version.json","utf8"))
 import Sleeve from "../Sleeve.astro"
 import Install from "../Install.astro"
+import Privacy from "../Privacy.astro"
+import PrivacyLink from "../PrivacyLink.astro"
+import { privacy } from "../privacy-content"
 import { origin } from "../../generated/site"
 ---
 <Layout>
@@ -18,8 +21,9 @@ import { origin } from "../../generated/site"
 <Sleeve spinning/>
 <div id="initial" role="status">Conectando…</div>
 <div id="start" hidden>
+<p id="reconnect-deadline" role="status" hidden></p>
 <button id="link" class="primary">Conectar Spotify</button>
-
+<PrivacyLink/>
 </div>
 <div id="idle" hidden>
 <h1>Pon una canción para ver la letra</h1>
@@ -63,7 +67,8 @@ import { origin } from "../../generated/site"
 <button id="close" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
 </div></div>
 <div id="panels">
-<section id="permission" hidden><h2>Controlar Spotify</h2><p>Autoriza a Yomi para pausar, cambiar de canción y saltar a un verso. Spotify requiere Premium para usar estos controles.</p><form method="post" action="/api/authorize"><button class="primary">Autorizar en Spotify</button></form></section>
+<section id="privacy" hidden><h2>{privacy.title}</h2><Privacy/></section>
+<section id="permission" hidden><h2>Controlar Spotify</h2><p>Autoriza a Yomi para pausar, cambiar de canción y saltar a un verso. Spotify requiere Premium para usar estos controles.</p><form method="post" action="/api/authorize" id="reconnect-form"><button class="primary">Autorizar en Spotify</button></form></section>
 <section id="setup" hidden>
 <h2>Conectar Spotify</h2>
 <p>Añade esta dirección en <a href="https://developer.spotify.com/dashboard" rel="noreferrer" target="_blank">Spotify Developers</a> como Redirect URI.</p>
@@ -105,12 +110,17 @@ import { origin } from "../../generated/site"
   <select id="language" aria-label="Idioma"></select>
 </label>
 <button class="row" id="back">Volver a Spotify</button>
+<p id="settings-deadline" role="status" hidden></p>
 <button class="row" id="connect">Conectar Spotify</button>
+<a class="row privacy-link" href="/privacy" aria-haspopup="dialog"><span>{privacy.label}</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></a>
 <a class="row" id="credits" href="https://www.fvila.dev/work/yomi/" target="_blank" rel="noopener noreferrer">
   <span>Créditos</span>
   <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 16 16 4M5 4h11v11"/></svg>
 </a>
-<form method="post" action="/api/disconnect" id="disconnect"><button class="row">Desconectar Spotify</button></form>
+<form method="post" action="/api/disconnect" id="disconnect">
+  <button class="row">Desconectar Spotify</button>
+  <p id="disconnect-error" role="alert" hidden></p>
+</form>
 <form method="post" action="/logout"><button class="row">Cerrar sesión</button></form>
 </section>
 <section id="search" hidden><h2>Buscar letra</h2>

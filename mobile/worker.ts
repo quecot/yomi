@@ -1,4 +1,5 @@
 import { analyze } from "./references";
+import { clearProfile, permissionCheck, permissionRetry, reconnectWindow } from "./profile-lifetime";
 import { validTrack, type RequestTrack } from "./alignment";
 import { originalText, plan, validTiming } from "./src/sync";
 import { parseLrc, type Timing } from "./src/timing";
@@ -89,6 +90,7 @@ function redirect(location: string, cookie?: string, handoff?: string) {
   return new Response(null, { status: 303, headers });
 }
 type Connection = {
+  checkAt?: number;
   controls?: boolean;
   client: string;
   access: string;
@@ -116,6 +118,7 @@ type Playback = {
   at: number;
 };
 type Result = {
+  eraseAfter?: number;
   carriage?: Carriage;
   controls?: boolean;
   trackRevision?: number;
@@ -151,6 +154,8 @@ export class Player extends DurableObject<Secrets> {
   constructor(ctx: DurableObjectState, env: Secrets) {
     super(ctx, env);
     this.trains = trainSession(ctx.storage.kv);
+    this.epoch = this.kv.get<number>("profile-epoch") ?? 0;
+    this.eraseAfter = this.kv.get<number>("erase-after") ?? 0;
     createPassport(ctx.storage.sql, passportEdition);
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY, title TEXT, artist TEXT, source TEXT, target TEXT UNIQUE, body TEXT, updated INTEGER)",
@@ -158,9 +163,15 @@ export class Player extends DurableObject<Secrets> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS alignment(key TEXT PRIMARY KEY, job TEXT, result TEXT, expires INTEGER)",
     );
+    // Existing installations have no permission-check alarm yet. Do not
+    // touch a newer OAuth token or extend an existing deletion deadline.
+    const current = this.kv.get<Connection>("connection");
+    if (this.eraseAfter) ctx.waitUntil(this.wake(this.eraseAfter));
+    else if (current) ctx.waitUntil(this.wake(current.checkAt ?? Date.now() + 60000));
   }
   // Keep the backlog on Cloudflare so closing the PWA does not cancel a job.
-  async alignment(key: string, track?: RequestTrack, measured?: Timing) {
+  async alignment(epoch: number, key: string, track?: RequestTrack, measured?: Timing) {
+    this.current(epoch);
     const sql = this.ctx.storage.sql;
     const now = Date.now();
     sql.exec("DELETE FROM alignment WHERE expires<=?", now);
@@ -198,8 +209,7 @@ export class Player extends DurableObject<Secrets> {
       JSON.stringify(track),
       now + 3600000,
     );
-    if ((await this.ctx.storage.getAlarm()) === null)
-      await this.ctx.storage.setAlarm(Date.now() + 250);
+    await this.wake(Date.now() + 250);
     return { pending: key };
   }
   // Keep the pre-existing deployment-wide allowance. Only the duration
@@ -213,6 +223,13 @@ export class Player extends DurableObject<Secrets> {
     return true;
   }
   async alarm() {
+    const pending = this.kv.get<Pending>("oauth");
+    if (pending) {
+      if (pending.expires <= Date.now()) this.kv.delete("oauth");
+      else await this.wake(pending.expires);
+    }
+    await this.checkPermission();
+    const epoch = this.epoch;
     const storage = this.ctx.storage,
       sql = storage.sql;
     sql.exec("DELETE FROM alignment WHERE expires<=?", Date.now());
@@ -227,13 +244,14 @@ export class Player extends DurableObject<Secrets> {
     try {
       const players = this.env.PLAYER;
       result = await analyze(t, this.env.AI, () =>
-        this.ctx.id.equals(players.idFromName("owner"))
+        epoch !== this.epoch ? false : this.ctx.id.equals(players.idFromName("owner"))
           ? this.reserve(t.duration)
           : players.getByName("owner").reserve(t.duration),
       );
     } catch {
       // Failed analysis must never take down the library or player.
     }
+    if (epoch !== this.epoch) return;
     // Remove the temporary lyrics immediately, including on a failed match.
     sql.exec(
       "UPDATE alignment SET job=NULL,result=?,expires=? WHERE key=? AND job IS NOT NULL",
@@ -246,7 +264,7 @@ export class Player extends DurableObject<Secrets> {
         .exec("SELECT 1 FROM alignment WHERE job IS NOT NULL LIMIT 1")
         .toArray().length
     )
-      await storage.setAlarm(Date.now() + 250);
+      await this.wake(Date.now() + 250);
   }
   // A blank target is the library index. Other counters belong to Spotify IDs.
   private revision(target = "") {
@@ -257,7 +275,8 @@ export class Player extends DurableObject<Secrets> {
     this.kv.put("revision:" + target, next);
     return next;
   }
-  library(since?: number) {
+  library(since?: number, epoch = this.epoch) {
+    this.current(epoch);
     const version = this.revision();
     if (since === version) return { version, entries: null };
     const entries = this.ctx.storage.sql
@@ -267,7 +286,8 @@ export class Player extends DurableObject<Secrets> {
       .toArray();
     return since === undefined ? entries : { version, entries };
   }
-  passport(request: PassportRequest) {
+  passport(request: PassportRequest, epoch = this.epoch) {
+    this.current(epoch);
     const { delta, changed } = stampPassport(this.ctx.storage.sql, request, passportEdition);
     if (changed.length)
       this.notify({ type: "passport", ...passportWire({ ...delta, entries: changed }) });
@@ -284,7 +304,8 @@ export class Player extends DurableObject<Secrets> {
       };
     return this.preference.season;
   }
-  setSeason(target: string, season: Season | null) {
+  setSeason(target: string, season: Season | null, epoch = this.epoch) {
+    this.current(epoch);
     if (this.seasonFor(target) !== season) {
       if (season === null) this.kv.delete("season:" + target);
       else this.kv.put("season:" + target, season);
@@ -303,7 +324,8 @@ export class Player extends DurableObject<Secrets> {
     }
     return this.pronunciation.state;
   }
-  readings(request: ReadingRequest) {
+  readings(request: ReadingRequest, epoch = this.epoch) {
+    this.current(epoch);
     // A previously unlinked text might have been bound while this device
     // was offline. Resolve its current recording before importing old edits.
     const { target: id } = request;
@@ -319,7 +341,8 @@ export class Player extends DurableObject<Secrets> {
     }
     return state;
   }
-  trackState(target: string) {
+  trackState(target: string, epoch = this.epoch) {
+    this.current(epoch);
     const instrumental = this.kv.get<boolean>("instrumental:" + target);
     const saved = this.song("", target);
     return {
@@ -334,7 +357,8 @@ export class Player extends DurableObject<Secrets> {
           : undefined,
     };
   }
-  setInstrumental(target: string, instrumental: boolean) {
+  setInstrumental(target: string, instrumental: boolean, epoch = this.epoch) {
+    this.current(epoch);
     // Explicit false overrides a false positive on subsequent plays too.
     return this.ctx.storage.transactionSync(() => {
       const key = "instrumental:" + target;
@@ -347,7 +371,9 @@ export class Player extends DurableObject<Secrets> {
   song(
     id: string,
     target: string,
+    epoch = this.epoch,
   ): (Saved & { updated: number; timing?: Timing }) | null {
+    this.current(epoch);
     const rows = id
       ? this.ctx.storage.sql.exec(
           "SELECT body,target,updated FROM library WHERE id=?",
@@ -368,7 +394,8 @@ export class Player extends DurableObject<Secrets> {
     };
   }
   // Bind timing data to the exact saved revision, separately from the original text.
-  setTiming({ id, target, updated, timing }: TimingUpdate) {
+  setTiming({ id, target, updated, timing }: TimingUpdate, epoch = this.epoch) {
+    this.current(epoch);
     const item = this.song(id, target);
     if (
       !item ||
@@ -401,7 +428,8 @@ export class Player extends DurableObject<Secrets> {
     });
     return true;
   }
-  save(item: Saved) {
+  save(item: Saved, epoch = this.epoch) {
+    this.current(epoch);
     const id = item.id || crypto.randomUUID();
     const previous = item.id ? this.song(item.id, "") : null;
     const keepTiming =
@@ -449,7 +477,8 @@ export class Player extends DurableObject<Secrets> {
       trackRevision,
     };
   }
-  remove(id: string) {
+  remove(id: string, epoch = this.epoch) {
+    this.current(epoch);
     this.ctx.storage.transactionSync(() => {
       const [row] = this.ctx.storage.sql
         .exec("DELETE FROM library WHERE id=? RETURNING target", id)
@@ -482,6 +511,8 @@ export class Player extends DurableObject<Secrets> {
   }
   // The Worker verifies the cookie and Origin before upgrading the connection.
   fetch(request: Request) {
+    if (Number(request.headers.get("X-Yomi-Epoch")) !== this.profileEpoch())
+      return new Response(null, { status: 401 });
     const expires = Number(request.headers.get("X-Yomi-Expires"));
     const tag = request.headers.get("X-Yomi-Session");
     if (
@@ -512,6 +543,7 @@ export class Player extends DurableObject<Secrets> {
     }
   }
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    this.profileEpoch();
     if (!this.live(ws)) return;
     if (typeof message !== "string" || message.length > 512) {
       ws.close(1008, "Invalid playback request");
@@ -582,19 +614,22 @@ export class Player extends DurableObject<Secrets> {
       }
     }
   }
-  async start(client: string, tag: string, guest: boolean) {
+  async start(client: string, tag: string, guest: boolean, epoch: number) {
     const verifier = random(),
       state = (guest ? "g." : "") + random();
     const challenge = base64(
       await crypto.subtle.digest("SHA-256", bytes(verifier)),
     );
+    this.current(epoch);
+    const expires = Date.now() + 600000;
     this.kv.put("oauth", {
       client,
       verifier,
       tag,
       state,
-      expires: Date.now() + 600000,
+      expires,
     });
+    await this.wake(expires);
     return (
       "https://accounts.spotify.com/authorize?" +
       new URLSearchParams({
@@ -619,6 +654,7 @@ export class Player extends DurableObject<Secrets> {
   // An installed iOS app can return from Spotify in a separate Safari session.
   // Keep the code server-side until that browser proves the same password.
   handoff(state: string, code: string) {
+    this.profileEpoch();
     const p = this.kv.get<Pending>("oauth");
     if (!p || !code || p.expires <= Date.now() || p.state !== state || p.handoff)
       return;
@@ -627,6 +663,7 @@ export class Player extends DurableObject<Secrets> {
     return ticket;
   }
   async finish(reply: { state: string; code: string; tag: string } | { ticket: string }) {
+    this.profileEpoch();
     const p = this.kv.get<Pending>("oauth");
     if (!p || p.expires <= Date.now()) return false;
     let code: string;
@@ -650,11 +687,14 @@ export class Player extends DurableObject<Secrets> {
     });
     if (!response.ok) return false;
     const t = await response.json<any>();
+    this.profileEpoch();
     if (!t.refresh_token || !t.access_token || gen !== this.generation)
       return false;
     this.reset();
+    this.eraseAfter = 0;
+    this.kv.delete("erase-after");
     this.kv.put("client-id", p.client);
-    this.kv.put("connection", {
+    await this.remember({
       client: p.client,
       access: t.access_token,
       controls: String(t.scope || "")
@@ -667,6 +707,7 @@ export class Player extends DurableObject<Secrets> {
   }
   private reset() {
     this.generation++;
+    this.refreshing = undefined;
     this.trains.clear();
     this.recent = undefined;
     this.pending = undefined;
@@ -676,18 +717,123 @@ export class Player extends DurableObject<Secrets> {
     this.kv.delete("connection");
     this.kv.delete("oauth");
   }
-  disconnect() {
+  private epoch: number;
+  private eraseAfter: number;
+  private refreshing?: Promise<Connection | null | undefined>;
+  // A page loaded before a reset must never refill the new library with
+  // an offline queue. Check in the same turn as the actual read or write.
+  profileEpoch() {
+    if (this.eraseAfter && Date.now() >= this.eraseAfter) this.eraseProfile();
+    return this.epoch;
+  }
+  private current(expected: number) {
+    if (expected !== this.profileEpoch()) throw new Error("YOMI_STALE_PROFILE");
+  }
+  private eraseProfile() {
     const client = this.spotifyClient();
     if (client) this.kv.put("client-id", client);
+    const next = this.epoch + 1;
+    clearProfile(this.ctx.storage, next);
+    this.epoch = next;
+    this.eraseAfter = 0;
     this.reset();
-    return true;
+    this.pronunciation = undefined;
+    this.preference = undefined;
+    this.advancingFrom = "";
+    this.last = 0;
+    this.notify({ type: "cleared", epoch: next });
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.serializeAttachment(0);
+        ws.close(1000, "Profile cleared");
+      }
+    }
+    // A previously scheduled alarm is harmless. It checks persisted state
+    // again on wake, so it cannot affect a new connection.
+    return next;
   }
-  reconnect(tag: string, guest: boolean) {
+  disconnect(epoch: number) {
+    this.current(epoch);
+    return this.eraseProfile();
+  }
+  // A Durable Object has one alarm. Never move an earlier job or deletion
+  // deadline into the future to accommodate an authorization check.
+  private async wake(at: number) {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
+  }
+  private async remember(c: Connection) {
+    c.checkAt = Date.now() + permissionCheck;
+    this.kv.put("connection", c);
+    await this.wake(c.checkAt);
+  }
+  // A slow playback response may arrive after a refresh has rotated both
+  // tokens. Writing the old pair back would falsely trigger invalid_grant.
+  private expireAccess(used: Connection) {
+    const latest = this.kv.get<Connection>("connection");
+    if (latest && latest.access === used.access && latest.refresh === used.refresh)
+      this.kv.put("connection", { ...latest, expires: 0 });
+  }
+  private async renew(c: Connection) {
+    if (this.refreshing) return this.refreshing;
+    const task = this.refreshToken(c, this.generation);
+    this.refreshing = task;
+    try { return await task; }
+    finally { if (this.refreshing === task) this.refreshing = undefined; }
+  }
+  private async refreshToken(c: Connection, generation: number): Promise<Connection | null | undefined> {
+    // Never infer a revocation from a timeout, a 403 on playback, a rate
+    // limit, a malformed response or an expired one-hour access token.
+    let response: Response | undefined;
+    type TokenReply = { error?: string; access_token?: string; refresh_token?: string; expires_in?: number };
+    let body: TokenReply | null = null;
+    try {
+      response = await this.token({
+        grant_type: "refresh_token",
+        refresh_token: c.refresh,
+        client_id: c.client,
+      });
+      body = await response.json<TokenReply>();
+    } catch { /* Retry transient errors without starting a deletion window. */ }
+    if (generation !== this.generation) return null;
+    if (response?.status === 400 && body?.error === "invalid_grant") {
+      this.kv.put("client-id", c.client);
+      this.reset();
+      this.eraseAfter = Date.now() + reconnectWindow;
+      this.kv.put("erase-after", this.eraseAfter);
+      this.ctx.storage.sql.exec("DELETE FROM alignment WHERE job IS NOT NULL");
+      this.notify({ type: "permission", eraseAfter: this.eraseAfter });
+      await this.wake(this.eraseAfter);
+      return null;
+    }
+    if (response?.ok && body?.access_token && typeof body.expires_in === "number" && body.expires_in > 0) {
+      c.access = body.access_token;
+      c.refresh = body.refresh_token || c.refresh;
+      c.expires = Date.now() + 1000 * body.expires_in;
+      await this.remember(c);
+      return c;
+    }
+    c.checkAt = Date.now() + permissionRetry;
+    this.kv.put("connection", c);
+    await this.wake(c.checkAt);
+    return undefined;
+  }
+  private async checkPermission() {
+    this.profileEpoch();
+    if (this.eraseAfter) return this.wake(this.eraseAfter);
     const c = this.kv.get<Connection>("connection");
-    return c ? this.start(c.client, tag, guest) : null;
+    if (!c) return;
+    if (c.checkAt && c.checkAt > Date.now()) await this.wake(c.checkAt);
+    else await this.renew(c);
+  }
+  reconnect(tag: string, guest: boolean, epoch: number) {
+    this.current(epoch);
+    const client = this.spotifyClient();
+    return client ? this.start(client, tag, guest, epoch) : null;
   }
   private controlling = false;
-  async command(action: string, position: number, id: string) {
+  async command(action: string, position: number, id: string, epoch = this.epoch) {
+    this.current(epoch);
     if (this.controlling) return 409;
     this.controlling = true;
     let announced = false;
@@ -727,8 +873,7 @@ export class Player extends DurableObject<Secrets> {
       );
       if (gen !== this.generation) return 409;
       if (r.status === 429) this.cooldown(r);
-      if (r.status === 401)
-        this.kv.put("connection", { ...current, expires: 0 });
+      if (r.status === 401) this.expireAccess(current);
       if (r.ok) {
         accepted = true;
         const at = Date.now();
@@ -771,13 +916,15 @@ export class Player extends DurableObject<Secrets> {
       }
     }
   }
-  now() {
+  now(epoch = this.epoch) {
+    this.current(epoch);
     return this.snapshot();
   }
   private async snapshot(
     requester?: WebSocket,
   ): Promise<Result & { nextRead?: number }> {
     const received = Date.now();
+    if (this.eraseAfter) return { connected: false, eraseAfter: this.eraseAfter };
     if (this.backoff > Date.now())
       return { connected: true, retry: this.backoff - Date.now(), error: true, forbidden: this.recent?.forbidden };
     const gen = this.generation;
@@ -797,7 +944,7 @@ export class Player extends DurableObject<Secrets> {
       const task = (this.pending ??= this.read(gen));
       try {
         const result = await task;
-        if (gen !== this.generation) return { connected: false };
+        if (gen !== this.generation) return { connected: false, eraseAfter: this.eraseAfter || undefined };
         if (version !== this.commandVersion) return this.snapshot(requester);
         if (this.pending === task) {
           const before = this.recent?.song;
@@ -868,7 +1015,7 @@ export class Player extends DurableObject<Secrets> {
       processing: Date.now() - received,
     };
     // The first visible device to sample Spotify feeds every other device.
-    // No timer or upstream request survives the last foreground client.
+    // No playback polling runs when the last foreground client leaves.
     if (publish && this.ctx.getWebSockets().length > 1) {
       const state =
         newTrack && data.song ? this.trackState(data.song.id) : undefined;
@@ -877,27 +1024,14 @@ export class Player extends DurableObject<Secrets> {
     return data;
   }
   private async read(gen: number): Promise<Result> {
-    const c = this.kv.get<Connection>("connection");
-    if (!c) return { connected: false };
+    let c = this.kv.get<Connection>("connection");
+    if (!c) return { connected: false, eraseAfter: this.eraseAfter || undefined };
     if (c.expires < Date.now() + 30000) {
-      const response = await this.token({
-        grant_type: "refresh_token",
-        refresh_token: c.refresh,
-        client_id: c.client,
-      });
-      const t = await response.json<any>();
-      if (gen !== this.generation) return { connected: false };
-      if (!response.ok) {
-        if (t.error === "invalid_grant") {
-          this.reset();
-          return { connected: false };
-        }
-        return { connected: true, error: true, retry: 10000 };
-      }
-      c.access = t.access_token;
-      c.refresh = t.refresh_token || c.refresh;
-      c.expires = Date.now() + 1000 * t.expires_in;
-      this.kv.put("connection", c);
+      const refreshed = await this.renew(c);
+      if (gen !== this.generation || refreshed === null)
+        return { connected: false, eraseAfter: this.eraseAfter || undefined };
+      if (!refreshed) return { connected: true, error: true, retry: 10000 };
+      c = refreshed;
     }
     const start = Date.now();
     const r = await fetch(
@@ -911,10 +1045,7 @@ export class Player extends DurableObject<Secrets> {
     if (gen !== this.generation) return { connected: false };
     if (r.status === 204) return { connected: true, song: null };
     if (!r.ok) {
-      if (r.status === 401) {
-        c.expires = 0;
-        this.kv.put("connection", c);
-      }
+      if (r.status === 401) this.expireAccess(c);
       if (r.status === 429) this.cooldown(r);
       else this.backoff = Date.now() + (r.status === 403 ? 30000 : 5000);
       const retry = this.backoff - Date.now();
@@ -1030,6 +1161,8 @@ async function route(req: Request, env: Secrets): Promise<Response> {
   }
   const asset = (name: string) =>
     env.ASSETS.fetch(new Request(origin + name, { method: req.method }));
+  if (!post && ["/privacy", "/privacy/", "/privacy.html"].includes(path))
+    return asset("/privacy.html");
   if (
     !post &&
     [
@@ -1075,6 +1208,9 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     return new Response(null, { status: 401 });
   }
   const player = env.PLAYER.getByName(auth.profile);
+  const epoch = Number(url.searchParams.get("epoch") ?? 0);
+  if (!Number.isSafeInteger(epoch) || epoch < 0)
+    return new Response(null, { status: 400 });
   if (path === "/logout" && post) {
     await player.logout(auth.tag);
     return redirect("/", "", "");
@@ -1090,6 +1226,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
         Upgrade: "websocket",
         "X-Yomi-Expires": String(auth.expires),
         "X-Yomi-Session": auth.tag,
+        "X-Yomi-Epoch": String(epoch),
       },
     });
   }
@@ -1098,15 +1235,20 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       ? (await env.PLAYER.getByName("owner").spotifyClient()) ?? (await player.spotifyClient())
       : String((await req.formData()).get("client") || "").trim();
     return client && /^[a-f0-9]{32}$/i.test(client)
-      ? redirect(await player.start(client, auth.tag, guest))
+      ? redirect(await player.start(client, auth.tag, guest, epoch))
       : redirect("/?error=client");
   }
   if (path === "/api/disconnect" && post) {
-    await player.disconnect();
-    return redirect("/");
+    // Old builds submitted an empty form. That must never imply consent
+    // to erase a library. Only the explicit confirmation sends this value.
+    if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+      return redirect("/");
+    const data = await req.json<{ confirm?: string }>().catch(() => null);
+    if (data?.confirm !== "erase-profile") return new Response(null, { status: 400 });
+    return Response.json({ epoch: await player.disconnect(epoch) });
   }
   if (path === "/api/authorize" && post)
-    return redirect((await player.reconnect(auth.tag, guest)) || "/?error=client");
+    return redirect((await player.reconnect(auth.tag, guest, epoch)) || "/?error=client");
   if (path === "/api/control" && post) {
     const { action, position, id } = await req.json<{
       action: string;
@@ -1114,9 +1256,11 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       id: string;
     }>();
     return Response.json({
-      status: await player.command(action, position, id),
+      status: await player.command(action, position, id, epoch),
     });
   }
+  if (post && ["/api/alternatives", "/api/tempo", "/api/lyrics"].includes(path) &&
+      epoch !== await player.profileEpoch()) return new Response(null, { status: 401 });
   if (path === "/api/alternatives" && post) return alternatives(req);
   if (path === "/api/tempo" && post) {
     const { id } = await req.json<{ id?: string }>();
@@ -1124,23 +1268,23 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       return new Response(null, { status: 400 });
     return Response.json({ bpm: await recordingTempo(id) });
   }
-  if (path === "/api/now" && !post) return Response.json(await player.now());
+  if (path === "/api/now" && !post) return Response.json(await player.now(epoch));
   if (path === "/api/library" && !post) {
     const since = url.searchParams.get("since");
     return Response.json(
-      await player.library(since === null ? undefined : Number(since)),
+      await player.library(since === null ? undefined : Number(since), epoch),
     );
   }
   if (path === "/api/passport" && post) {
     const data = await req.json().catch(() => null);
     if (!passportRequest(data)) return new Response(null, { status: 400 });
     if ((data.edition ?? 0) !== passportEdition) return new Response(null, { status: 409 });
-    return Response.json(await player.passport(data));
+    return Response.json(await player.passport(data, epoch));
   }
   if (path === "/api/readings" && post) {
     const data = await req.json<unknown>().catch(() => null);
     if (!readingRequest(data)) return new Response(null, { status: 400 });
-    const state = await player.readings(data);
+    const state = await player.readings(data, epoch);
     return state ? Response.json(state) : new Response(null, { status: 413 });
   }
   if (path === "/api/season" && post) {
@@ -1153,7 +1297,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       (body.season !== null && !isSeason(body.season))
     )
       return new Response(null, { status: 400 });
-    return Response.json(await player.setSeason(body.target, body.season));
+    return Response.json(await player.setSeason(body.target, body.season, epoch));
   }
   if (path === "/api/instrumental" && post) {
     const { target, instrumental } = await req.json<{
@@ -1166,7 +1310,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       typeof instrumental !== "boolean"
     )
       return new Response(null, { status: 400 });
-    return Response.json(await player.setInstrumental(target, instrumental));
+    return Response.json(await player.setInstrumental(target, instrumental, epoch));
   }
   if (path === "/api/song" && post) {
     const { id, target, withStatus } = await req.json<{
@@ -1175,9 +1319,9 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       withStatus?: boolean;
     }>();
     if (withStatus && target && /^[a-zA-Z0-9]{22}$/.test(target))
-      return Response.json(await player.trackState(target));
+      return Response.json(await player.trackState(target, epoch));
     return Response.json(
-      await player.song(String(id || ""), String(target || "")),
+      await player.song(String(id || ""), String(target || ""), epoch),
     );
   }
   if (path === "/api/align" && post) {
@@ -1187,7 +1331,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       measured?: Timing;
     }>();
     if (typeof key === "string" && /^[\w-]{43}$/.test(key))
-      return Response.json(await player.alignment(key));
+      return Response.json(await player.alignment(epoch, key));
     if (
       !track ||
       !validTrack(track) ||
@@ -1200,7 +1344,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
         bytes(JSON.stringify([track.target, track.duration, track.lines])),
       ),
     );
-    return Response.json(await player.alignment(hash, track, measured));
+    return Response.json(await player.alignment(epoch, hash, track, measured));
   }
   if (path === "/api/timing" && post) {
     const update = await req.json<TimingUpdate>();
@@ -1211,12 +1355,12 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       !Number.isSafeInteger(update.updated)
     )
       return new Response(null, { status: 400 });
-    const saved = await player.setTiming(update);
+    const saved = await player.setTiming(update, epoch);
     return Response.json({ saved }, { status: saved ? 200 : 409 });
   }
   if (path === "/api/remove" && post) {
     const { id } = await req.json<{ id: string }>();
-    return Response.json(await player.remove(String(id)));
+    return Response.json(await player.remove(String(id), epoch));
   }
   if (path === "/api/save" && post) {
     const x = await req.json<Saved>();
@@ -1240,15 +1384,21 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       (item.target && !/^[a-zA-Z0-9]{22}$/.test(item.target))
     )
       return new Response(null, { status: 400 });
-    return Response.json(await player.save(item));
+    return Response.json(await player.save(item, epoch));
   }
   if (path === "/api/lyrics" && post) return lyrics(req);
   if (!post) {
     const response = await asset(path === "/" ? "/index.html" : url.pathname);
-    if (guest && response.headers.get("Content-Type")?.startsWith("text/html"))
-      return new HTMLRewriter()
-        .on("html", { element(el) { el.setAttribute("data-profile", "guest"); } })
-        .transform(response);
+    if (response.headers.get("Content-Type")?.startsWith("text/html")) {
+      const current = await player.profileEpoch();
+      if (guest || current)
+        return new HTMLRewriter()
+          .on("html", { element(el) {
+            if (guest) el.setAttribute("data-profile", "guest");
+            if (current) el.setAttribute("data-epoch", String(current));
+          } })
+          .transform(response);
+    }
     return response;
   }
   return new Response(null, { status: 404 });
@@ -1258,8 +1408,10 @@ export default {
     let r: Response;
     try {
       r = await route(req, env);
-    } catch {
-      r = new Response(null, { status: 502 });
+    } catch (err) {
+      // Existing clients already discard local state and reload on 401.
+      const stale = err instanceof Error && err.message.includes("YOMI_STALE_PROFILE");
+      r = new Response(null, { status: stale ? 401 : 502 });
     }
     if (r.webSocket) return r;
     const h = new Headers(r.headers);

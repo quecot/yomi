@@ -164,6 +164,7 @@ test("the built pages have translations for every static label", async () => {
   for (const html of [
     await built("index.html"),
     await built("login.html"),
+    await built("privacy.html"),
     await offlinePage(),
   ]) {
     const win = isolatedWindow();
@@ -251,6 +252,12 @@ async function checkPage(html: string, profile: Profile, loginScript?: string) {
         check('label[for="pass"]', "Contraseña");
         check("#clave", "Contraseña incorrecta");
         check('form[action="/login"] button', "Entrar");
+        check('.privacy-link span', "Política de privacidad");
+        check('#sheet-title', "Tu privacidad");
+        check('.privacy-sections summary span', "Qué recibe Yomi de Spotify");
+        expect(document.querySelectorAll(".privacy-sections details")).toHaveLength(5);
+        expect(document.querySelector("#close")?.getAttribute("aria-label"))
+          .toBe(expected === "es" ? "Cerrar" : translations[expected].Cerrar);
       } else {
         check("#offline", "Sin conexión");
         check('#retry[href="/"]', "Reintentar");

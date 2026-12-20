@@ -1,6 +1,9 @@
 ---
 import Layout from "../Layout.astro"
 import Sleeve from "../Sleeve.astro"
+import Privacy from "../Privacy.astro"
+import PrivacyLink from "../PrivacyLink.astro"
+import { privacy } from "../privacy-content"
 import { readFile } from "node:fs/promises"
 const {version}=JSON.parse(await readFile("public/version.json","utf8"))
 ---
@@ -12,7 +15,18 @@ const {version}=JSON.parse(await readFile("public/version.json","utf8"))
 <input id="pass" type="password" name="password" required autocomplete="current-password" maxlength="200" />
 <p class="error" id="clave">Contraseña incorrecta</p>
 <button class="primary">Entrar</button>
+<PrivacyLink/>
 </form>
 </section>
+<dialog id="sheet" data-page="privacy" aria-labelledby="sheet-title">
+  <div id="handle">
+    <div id="grip"></div>
+    <div class="sheet-nav">
+      <h2 id="sheet-title" tabindex="-1">{privacy.title}</h2>
+      <button type="button" id="close" aria-label="Cerrar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+    </div>
+  </div>
+  <div id="panels"><Privacy/></div>
+</dialog>
 <script is:inline src={"/access.js?v="+version} defer></script>
 </Layout>

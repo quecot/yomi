@@ -6,6 +6,8 @@ import type { ReadingState } from "./reading-state";
 import type { PassportDelta } from "./passport-state";
 
 export type PlaybackEvent<State> =
+  | { type: "cleared"; epoch: number }
+  | { type: "permission"; eraseAfter: number }
   | ({ type: "passport" } & PassportDelta)
   | { type: "readings"; target: string; state: ReadingState }
   | { type: "preview"; id: string; action: string; position?: number }
@@ -13,6 +15,7 @@ export type PlaybackEvent<State> =
   | { type: "sample"; data: Snapshot; state?: State };
 export type Snapshot = {
   connected: boolean;
+  eraseAfter?: number;
   controls?: boolean;
   song?: Song | null;
   carriage?: Carriage;

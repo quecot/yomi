@@ -1,14 +1,14 @@
 ---
 import { readFile } from "node:fs/promises"
 const {version}=JSON.parse(await readFile("public/version.json","utf8"))
-const {login=false}=Astro.props
+const {login=false, title="Yomi · Letras"}=Astro.props
 ---
 <!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>Yomi · Letras</title>
+<title>{title}</title>
 <meta name="theme-color" content="#111315"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="Yomi"/>

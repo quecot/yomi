@@ -17,7 +17,7 @@ You’ll need Bun, Node.js, a Cloudflare account with a domain, Workers, Durable
    test -f wrangler.jsonc || cp wrangler.example.jsonc wrangler.jsonc
    ```
 
-2. In `mobile/wrangler.jsonc`, set a unique Worker `name` and replace `yomi.example.com` with your hostname. Use a bare domain like `music.example.org`, without a protocol or path. The build uses this hostname for the Spotify callback, origin checks and the app’s connection to the Worker. Git ignores this local file.
+2. In `mobile/wrangler.jsonc`, set a unique Worker `name` and replace `yomi.example.com` with your hostname. Use a bare domain like `music.example.org`, without a protocol or path. The build uses this hostname for the Spotify callback, origin checks and the app’s connection to the Worker. Git ignores this local file. To add a contact link to the privacy notice, set `vars.PRIVACY_CONTACT` to your public HTTPS contact page. Anyone can read the notice at `/privacy` before signing in.
 
 3. Enable the Web API for your Spotify app. Register the exact redirect URI, for example `https://music.example.org/callback`. Yomi uses [authorization code with PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow). It only needs your public Client ID.
 
@@ -47,7 +47,7 @@ The requested scopes are `user-read-currently-playing` and `user-modify-playback
 
 Both profiles use the same address. Use separate browser profiles on a shared computer. Only one Yomi login can be active in a given browser profile at a time, and local copies of corrections and preferences persist between sign-ins.
 
-To disable guest sign-in, run `bunx wrangler secret delete GUEST_PASSWORD`. This preserves the guest’s saved data. Replacing the password reopens that same profile. Ask the guest to disconnect Spotify before retiring their access.
+To disable guest sign-in, run `bunx wrangler secret delete GUEST_PASSWORD`. Changing or removing the password does not erase the profile. Ask the guest to disconnect Spotify and confirm deletion before retiring their access.
 
 ## While listening
 
@@ -88,11 +88,20 @@ The same song gets the same train, seats and passengers on all connected devices
 - **Spotify** supplies playback state and receives controls. Each profile has its own Cloudflare Durable Object for Spotify authorization, saved lyrics, timing data and track preferences. It shares playback updates over WebSockets while Yomi is open. Local playback clocks fill the gaps between Spotify requests.
 - **Trains** use the existing playback connection. The Worker remembers up to 128 recent Spotify track IDs and their train assignments. After two hours of inactivity, it starts a fresh session while retaining the current train. Disconnecting Spotify clears this history.
 - **Passport** saves one ticket per passenger design when the train is visible during playback. The private Worker keeps the first song’s ID, title, artist, time, local offset, season, seat and train color. Devices queue unsent tickets locally and sync them on reconnect. Holiday designs stay in the collection after the event. Self-hosters can start a separate collection by assigning a new positive integer to `vars.PASSPORT_EDITION` in their private `wrangler.jsonc` and rebuilding. Keeping the same number preserves progress. The original collection uses edition zero.
-- **Reading corrections** sync through the same private Worker. Each correction identifies the recording or saved text, the verse and the word within it. Yomi keeps a local copy, along with display preferences and timing offsets. Signing out clears this device’s session. Disconnecting Spotify removes that profile’s connection on all its devices and keeps its library.
+- **Reading corrections** sync through the same private Worker. Each correction identifies the recording or saved text, the verse and the word within it. Yomi keeps a local copy, along with display preferences and timing offsets. Signing out ends this browser’s session and keeps the library.
 - **Lyric lookup** starts with your linked version. The Worker can send track metadata to [LRCLIB](https://lrclib.net/docs), Lyrics.ovh, Bandcamp and Cançons i lletres. ReccoBeats can receive the track ID for a tempo lookup.
 - **Timing lookup** compares lines with published timings from LRCLIB and KuGou. When needed, the Worker can look for a matching public recording on Bandcamp or Internet Archive and submit that reference to [Whisper on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/). It never records your microphone or captures Spotify audio. The alignment queue temporarily holds lyric text. Yomi caches timings and a fingerprint, and discards reference audio and transcripts.
 - **Usage limits** cap audio alignment at 10 minutes per track and 60 minutes per UTC day across both profiles. Published timings remain available when this cap is reached. Check [Workers AI usage](https://developers.cloudflare.com/workers-ai/platform/pricing/) for your account.
 - **Notices** ship in `dist/THIRD_PARTY_NOTICES.txt`, including Kuromoji, IPADIC, doublearray, fflate and the CMU Pronouncing Dictionary. Use lyrics and recordings you have permission to use.
+
+## Privacy and deletion
+
+The sign-in screen and Settings link to the same privacy notice. Review it before inviting someone.
+
+- **Settings → Disconnect Spotify** asks for confirmation, then immediately removes the connection, library, corrections, track settings, trains and passport for this profile from active storage. This also clears retired passport editions. The other listener keeps their data.
+- If Spotify reports that the grant has expired or been revoked, Yomi shows a deadline in the app. Reconnect within four days of detection to keep the profile’s data. Otherwise Yomi deletes it automatically. Signing in alone does not reset the deadline.
+- A connected profile checks its authorization every 12 hours while idle. This does not read playback. Temporary errors trigger a retry. The warning appears in Yomi when you open it, with no email or push notification.
+- A device that was offline clears its saved song data when it next opens that profile online. Clear site data in the browser to remove local preferences and cached files too. Cloudflare can keep [recovery copies](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery-api) for up to 30 days.
 
 ## Updates
 

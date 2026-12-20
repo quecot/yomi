@@ -2,6 +2,7 @@ import { build as buildDesktop, embeddedDictionary } from "../scripts/build";
 import { englishDictionary, englishNotices } from "./scripts/english";
 import { cast } from "./src/passengers/catalogue";
 import { translations } from "./src/locales/catalog";
+import { privacyKeys } from "./src/privacy-content";
 import sharp from "sharp";
 import { mkdir, unlink } from "node:fs/promises";
 
@@ -16,6 +17,14 @@ if (typeof host !== "string" || !/^[a-z0-9.-]+$/.test(host) ||
     new URL("https://" + host).hostname !== host)
   throw new Error("Set a custom domain in mobile/wrangler.jsonc.");
 const origin = "https://" + host;
+// Optional public contact page for this installation. Never use a private email
+// or a deployment secret as the fallback for a self-hosted copy.
+const privacyContact = config.vars?.PRIVACY_CONTACT ?? "";
+if (privacyContact) {
+  const url = new URL(privacyContact);
+  if (url.protocol !== "https:" || url.username || url.password)
+    throw new Error("PRIVACY_CONTACT must be a public HTTPS link.");
+}
 // A private installation can start a fresh collection without erasing the old
 // one. Leave this unset on existing installations to keep their passports.
 const passportEdition = config.vars?.PASSPORT_EDITION ?? 0;
@@ -31,6 +40,7 @@ await Bun.write(
   `// Generated from the Wrangler route by prepare.ts.
 export const origin = ${JSON.stringify(origin)};
 export const passportEdition: number = ${passportEdition};
+export const privacyContact: string = ${JSON.stringify(privacyContact)};
 export const providerHeaders = { "User-Agent": "Yomi/1.0 (" + origin + ")" };
 `,
 );
@@ -95,7 +105,7 @@ await Bun.write(
 );
 // Public pages share the same locale selection without exposing the player.
 const accessKeys = ["Yomi · Letras", "Contraseña", "Contraseña incorrecta", "Entrar",
-  "Sin conexión", "Reintentar"] as const;
+  "Sin conexión", "Reintentar", "Cerrar", ...privacyKeys] as const;
 const accessStrings = Object.fromEntries(Object.entries(translations).map(([code, values]) =>
   [code, Object.fromEntries(accessKeys.map(key => [key, values[key]]))]));
 const access = await Bun.build({
@@ -142,6 +152,7 @@ hash.update(accessScript);
 hash.update(await app.outputs[0].arrayBuffer());
 for (const path of [
   "worker.ts",
+  "profile-lifetime.ts",
   "train-session.ts",
   "src/sync.ts",
   "src/reading-state.ts",
@@ -158,10 +169,15 @@ for (const path of [
   "desktop.css",
   "passport.css",
   "install.css",
+  "privacy.css",
   "sw.js",
   "src/Layout.astro",
   "src/pages/index.astro",
   "src/pages/login.astro",
+  "src/pages/privacy.astro",
+  "src/Privacy.astro",
+  "src/PrivacyLink.astro",
+  "src/privacy-content.ts",
   "src/Sleeve.astro",
   "src/Install.astro",
   "public/manifest.webmanifest",
@@ -174,5 +190,5 @@ await Bun.write(
   "/* " + version + " */\nconst accessScript=" + JSON.stringify(accessScript) +
     ";\n" + (await Bun.file("sw.js").text()),
 );
-const styles = await Promise.all(["style.css", "desktop.css", "passport.css", "install.css"].map(path => Bun.file(path).text()));
+const styles = await Promise.all(["style.css", "desktop.css", "passport.css", "install.css", "privacy.css"].map(path => Bun.file(path).text()));
 await Bun.write("public/style.css", styles.join("\n"));

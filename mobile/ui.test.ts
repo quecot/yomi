@@ -21,6 +21,7 @@ function libraryServer(initial?: object) {
     offlineReadings: false,
     readingPackets: new Set<(event: object) => void>(),
     failSeason: false,
+    disconnection: undefined as object | undefined,
     trackVersions: new Map<string, number>(),
     version: 0,
     failMarks: 0,
@@ -40,6 +41,7 @@ async function fixture(
   options: {
     languages?: string[]; language?: string; view?: string; motion?: boolean; date?: number;
     guest?: boolean; forbidden?: boolean; storage?: Record<string, string>;
+    eraseAfter?: number; epoch?: number;
   } = {},
 ) {
   const win = new Window({
@@ -78,6 +80,7 @@ async function fixture(
   };
   doc.write(html.replace(/<script[^>]*><\/script>/g, ""));
   if (options.guest) doc.documentElement.dataset.profile = "guest";
+  if (options.epoch) doc.documentElement.dataset.epoch = String(options.epoch);
   const get = (id: string) => doc.getElementById(id) as HTMLElement;
   const controls: object[] = [];
   const requests: string[] = [];
@@ -91,11 +94,14 @@ async function fixture(
   let alternatives = 0;
   win.fetch = (async (url: string, opts: any) => {
     requests.push(url);
+    if (options.epoch) url = url.replace(/[?&]epoch=\d+$/, "");
     if (options.guest) url = url.replace(/[?&]view=guest$/, "");
     let result: any = [];
     const body = JSON.parse(opts?.body ?? "{}");
+    if (url === "/api/disconnect") server.disconnection = body;
     if (url === "/api/now")
       result = {
+        eraseAfter: options.eraseAfter,
         connected: song !== undefined,
         forbidden: options.forbidden,
         song,
@@ -240,6 +246,98 @@ async function fixture(
     stored: () => server.saved,
   };
 }
+test("privacy opens from both entry points without losing the current sheet", async () => {
+  const { get, doc, win } = await fixture();
+  try {
+    const initial = doc.querySelector<HTMLAnchorElement>("#start .privacy-link")!;
+    expect(initial.getAttribute("href")).toBe("/privacy");
+    initial.click();
+    expect(get("sheet").dataset.page).toBe("privacy");
+    expect(get("privacy").hidden).toBe(false);
+    expect(get("privacy").querySelectorAll("details").length).toBe(5);
+    get("close").click();
+    get("settings").click();
+    get("prefs").querySelector<HTMLElement>(".privacy-link")!.click();
+    expect(get("sheet-title").textContent).toBe("Tu privacidad");
+    get("up").click();
+    expect(get("sheet").dataset.page).toBe("prefs");
+    expect(win.location.pathname).toBe("/");
+  } finally { await win.close(); }
+});
+
+test("a disconnected profile gets a localized deadline and can reconnect without re-entering the client ID", async () => {
+  const eraseAfter = Date.UTC(2027, 0, 19, 16, 32);
+  for (const guest of [true, false]) {
+    const { get, win, requests } = await fixture(undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, { guest, eraseAfter, languages: ["ja"] });
+    try {
+      const cutoff = new Intl.DateTimeFormat("ja", { dateStyle: "medium", timeStyle: "short" }).format(eraseAfter);
+      expect(get("start").hidden).toBe(false);
+      expect(get("reconnect-deadline").hidden).toBe(false);
+      expect(get("reconnect-deadline").textContent).toContain(cutoff);
+      expect(get("reconnect-deadline").textContent).not.toContain("{date}");
+      let submits = 0;
+      get("reconnect-form").addEventListener("submit", e => { e.preventDefault(); submits++; });
+      get("link").click();
+      expect(submits).toBe(1);
+      expect(get("setup").hidden).toBe(true);
+      get("settings").click();
+      expect(get("settings-deadline").textContent).toContain(cutoff);
+      expect(requests.some(url => url.includes("disconnect"))).toBe(false);
+    } finally { await win.close(); }
+  }
+});
+
+test("erasing a profile needs confirmation and an old device cannot restore its song data", async () => {
+  const id = "x".repeat(22);
+  for (const guest of [false, true]) {
+    const prefix = guest ? "yomi:guest:" : "";
+    const other = guest ? "" : "yomi:guest:";
+    const storage = {
+      [prefix + "readings:" + id]: JSON.stringify({ [JSON.stringify(["二人", 0, "二人"])]: "ふたり" }),
+      [prefix + "yomi:passport:1:pending:cat:0"]: "old",
+      [prefix + "yomi:history:1:offset:" + id]: "500",
+      [prefix + "yomi:history:2:offset:" + id]: "700",
+      [prefix + "katakana"]: "on",
+      [other + "readings:" + id]: "keep",
+      [other + "yomi:passport:1:pending:cat:0"]: "keep",
+    };
+    const server = libraryServer();
+    const { get, win, requests } = await fixture(null, undefined, undefined,
+      undefined, undefined, server, undefined, { guest, epoch: 2, storage });
+    try {
+      expect(server.readings.size).toBe(0);
+      expect(win.localStorage.getItem(prefix + "readings:" + id)).toBeNull();
+      expect(win.localStorage.getItem(prefix + "yomi:passport:1:pending:cat:0")).toBeNull();
+      expect(win.localStorage.getItem(prefix + "yomi:history:1:offset:" + id)).toBeNull();
+      expect(win.localStorage.getItem(prefix + "yomi:history:2:offset:" + id)).toBe("700");
+      expect(win.localStorage.getItem(other + "readings:" + id)).toBe("keep");
+      expect(win.localStorage.getItem(other + "yomi:passport:1:pending:cat:0")).toBe("keep");
+      expect(win.localStorage.getItem(prefix + "katakana")).toBe("on");
+      expect(requests.filter(p => p.startsWith("/api/")).every(p => p.includes("epoch=2"))).toBe(true);
+      get("settings").click();
+      const button = get("disconnect").querySelector("button")!;
+      button.click();
+      expect(get("sheet").dataset.page).toBe("confirm");
+      expect(get("subject").textContent).toContain("pasaporte");
+      get("cancel").click();
+      expect(get("sheet").dataset.page).toBe("prefs");
+      expect(requests.some(url => url.includes("disconnect"))).toBe(false);
+      button.click();
+      get("accept").click();
+      await Bun.sleep(20);
+      expect(requests.filter(url => url.includes("disconnect"))).toHaveLength(1);
+      expect(server.disconnection).toEqual({ confirm: "erase-profile" });
+      // The fake server returns no new profile epoch. Never claim success.
+      expect(get("disconnect-error").hidden).toBe(false);
+      expect(get("disconnect-error").textContent).toContain("Vuelve a intentarlo");
+      expect(button.disabled).toBe(false);
+      button.click();
+      expect(get("disconnect-error").hidden).toBe(true);
+    } finally { await win.close(); }
+  }
+});
+
 test("guest signs in directly and never uploads the owner's pending edits", async () => {
   const outgoing: string[] = [];
   const server = libraryServer();

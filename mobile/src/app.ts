@@ -1,5 +1,5 @@
-import { bindProfile, guest, profileKey, profilePath } from "./profile";
-import { t, sourceLabel, seconds, localize } from "./i18n";
+import { bindProfile, guest, profileCleared, profileKey, profilePath } from "./profile";
+import { t, sourceLabel, seconds, localize, locale } from "./i18n";
 import { watchInstall } from "./install";
 import { trackInput, lyricFocus } from "./focus";
 import { lyricTap } from "./lyric-tap";
@@ -160,6 +160,13 @@ function toast(text: string) {
 const modal = sheets(sheet),
   show = modal.show;
 const album = passport(sheet, modal, reduced, body => api("passport", body));
+for (const anchor of document.querySelectorAll<HTMLAnchorElement>(".privacy-link")) {
+  anchor.onclick = event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    show("privacy");
+  };
+}
 click("authorize", () => show("permission"));
 const callbackAddress = el("copy").textContent!;
 click("copy", async () => {
@@ -172,7 +179,52 @@ click("copy", async () => {
     }, 2000);
   } catch {}
 });
+let eraseAfter = 0;
+function updatePermissionNotice() {
+  const date = eraseAfter && new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(eraseAfter);
+  const message = date ? t("Vuelve a conectar Spotify antes del {date} para conservar tu biblioteca, tus correcciones y tu pasaporte. Después se borrarán.", { date }) : "";
+  for (const id of ["reconnect-deadline", "settings-deadline"]) {
+    const note = el(id);
+    note.hidden = !message;
+    note.textContent = message;
+  }
+  for (const id of ["connect", "link"])
+    el(id).textContent = date ? t("Volver a conectar Spotify") : t("Conectar Spotify");
+}
+const disconnect = el("disconnect") as HTMLFormElement;
+const eraseButton = disconnect.querySelector("button")!;
+const eraseError = el("disconnect-error");
+disconnect.onsubmit = event => {
+  event.preventDefault();
+  if (eraseButton.disabled) return;
+  eraseError.hidden = true;
+  modal.confirm(
+    connected ? "¿Desconectar Spotify?" : "¿Borrar los datos de este perfil?",
+    t("Se borrarán la biblioteca, las correcciones, los ajustes por canción y el pasaporte de este perfil en todos tus dispositivos. No se puede deshacer. Si solo quieres salir de este dispositivo, elige Cerrar sesión."),
+    connected ? "Desconectar y borrar" : "Borrar datos",
+    async () => {
+      if (eraseButton.disabled) return;
+      eraseButton.disabled = true;
+      modal.busy(true);
+      try {
+        const result = await api("disconnect", { confirm: "erase-profile" }, undefined, false);
+        if (!Number.isSafeInteger(result?.epoch)) throw new Error("Missing confirmation");
+        profileCleared(result.epoch);
+      } catch {
+        eraseError.hidden = false;
+        modal.label("disconnect-error", "No se pudo completar el borrado. Vuelve a intentarlo.");
+        eraseError.scrollIntoView?.({ block: "nearest" });
+      } finally {
+        modal.busy(false);
+        eraseButton.disabled = false;
+      }
+    },
+  );
+};
 for (const id of ["link", "connect"]) click(id, () => {
+  if (eraseAfter) return (el("reconnect-form") as HTMLFormElement).requestSubmit();
   if (!guest) return show("setup");
   // The Worker supplies the public Client ID for the second listener.
   const client = input("client");
@@ -247,12 +299,14 @@ function refreshSettings() {
   el("timing").hidden = !timed || manual;
   el("back").hidden = !manual;
   el("connect").hidden = connected;
-  el("disconnect").hidden = !connected;
+  eraseButton.textContent = connected ? t("Desconectar Spotify") : t("Borrar datos de este perfil");
+  disconnect.toggleAttribute("data-recovery", !connected);
   el("edit").hidden = !furigana || !lines.querySelector("ruby:not(.phonetic)");
 }
 // Re-label the mounted controls in place. Changing language must not seek,
 // restart the scene or run any song, translation or lyric lookup again.
 function refreshLanguage() {
+  updatePermissionNotice();
   tools(!el("tools").hidden);
   drawer.relabel();
   scrubber.relabel();
@@ -278,6 +332,7 @@ function refreshLanguage() {
   center();
 }
 click("settings", () => {
+  eraseError.hidden = true;
   refreshSettings();
   show("prefs");
 });
@@ -1985,6 +2040,15 @@ function checkpoint() {
 let controlling = false;
 let undoRemote: (() => void) | undefined;
 const live = playbackChannel<TrackState>((event) => {
+  if (event.type === "cleared") return profileCleared(event.epoch);
+  if (event.type === "permission") {
+    eraseAfter = event.eraseAfter;
+    connected = canControl = false;
+    updatePermissionNotice();
+    if (modal.active() === "prefs") refreshSettings();
+    if (!manual) void poll();
+    return;
+  }
   if (event.type === "passport") {
     album.receive(event);
     return;
@@ -2221,8 +2285,14 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     if (ctrl !== request || ctrl.signal.aborted || manual || document.hidden)
       return;
     undoRemote = undefined;
+    const wasConnected = connected;
     connected = data.connected;
     canControl = !!data.controls;
+    if (!data.error && (eraseAfter !== (data.eraseAfter ?? 0) || wasConnected !== connected)) {
+      eraseAfter = data.eraseAfter ?? 0;
+      updatePermissionNotice();
+      if (modal.active() === "prefs") refreshSettings();
+    }
     // Spotify can grant consent before the account is on the app's allowlist.
     denied = guest && !!data.forbidden;
     if (denied) {
@@ -2377,6 +2447,7 @@ import { watchUpdates } from "./updates";
 watchUpdates(sheet);
 const installReady = watchInstall();
 const query = new URLSearchParams(location.search);
+if (query.has("cleared")) toast(t("Se han borrado los datos de este perfil."));
 if (query.has("error"))
   toast(
     guest
