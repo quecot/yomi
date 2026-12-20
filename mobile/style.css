@@ -1683,10 +1683,6 @@ footer,
   margin-inline-start: auto;
   padding-inline: 4px;
 }
-#language:focus-visible,
-#season:focus-visible {
-  outline: 2px solid var(--lime);
-}
 .toggle #season:disabled {
   opacity: 0.5;
 }
@@ -1868,6 +1864,15 @@ button:disabled {
   border-radius: 10px;
 }
 @supports selector(:focus-visible) {
+  /* Native pickers can retain visible focus after a tap in WebKit. */
+  #prefs select:focus {
+    outline: none;
+  }
+  :root:not([data-pointer]) #prefs select:focus-visible {
+    background-color: #d9fe7526;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   :where(
     button,
     a[href],
