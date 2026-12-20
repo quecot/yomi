@@ -167,6 +167,7 @@
   "No se pudo confirmar el cambio en Spotify": "No s’ha pogut confirmar el canvi a Spotify",
   "No se pudo consultar Spotify. Reintentando…": "No s’ha pogut consultar Spotify. Ho tornem a provar…",
   "Sin conexión con Spotify. Reintentando…": "Sense connexió amb Spotify. Ho tornem a provar…",
+  "No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.": "No s’ha pogut connectar amb Spotify. Comprova que fas servir el compte convidat.",
   "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.": "No s’ha pogut connectar. Comprova el Client ID i l’adreça de retorn.",
   "Sincronización pendiente": "Sincronització pendent",
   "Original": "Original",

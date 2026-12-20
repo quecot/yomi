@@ -167,6 +167,7 @@
   "No se pudo confirmar el cambio en Spotify": "Impossible de confirmer la modification dans Spotify",
   "No se pudo consultar Spotify. Reintentando…": "Spotify ne répond pas. Nouvelle tentative…",
   "Sin conexión con Spotify. Reintentando…": "Connexion à Spotify perdue. Nouvelle tentative…",
+  "No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.": "Connexion à Spotify impossible. Vérifiez que vous utilisez le compte invité.",
   "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.": "Connexion impossible. Vérifie le Client ID et l’URI de redirection.",
   "Sincronización pendiente": "Synchronisation en attente",
   "Original": "Original",

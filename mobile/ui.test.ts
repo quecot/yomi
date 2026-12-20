@@ -37,7 +37,10 @@ async function fixture(
   align?: (body: any) => Promise<object>,
   server = libraryServer(initial),
   readingOptions?: { Worker: typeof Worker; katakana: boolean; legacy?: Record<string, string> },
-  options: { languages?: string[]; language?: string; view?: string; motion?: boolean; date?: number } = {},
+  options: {
+    languages?: string[]; language?: string; view?: string; motion?: boolean; date?: number;
+    guest?: boolean; forbidden?: boolean; storage?: Record<string, string>;
+  } = {},
 ) {
   const win = new Window({
     url: "https://yomi.example.com",
@@ -49,6 +52,8 @@ async function fixture(
     },
   });
   const doc = win.document;
+  for (const [name, value] of Object.entries(options.storage ?? {}))
+    win.localStorage.setItem(name, value);
   if (options.language) win.localStorage.setItem("yomi:language", options.language);
   if (options.view) win.localStorage.setItem("lyric-background", options.view);
   if (readingOptions?.katakana) win.localStorage.setItem("katakana", "on");
@@ -72,8 +77,10 @@ async function fixture(
       | undefined,
   };
   doc.write(html.replace(/<script[^>]*><\/script>/g, ""));
+  if (options.guest) doc.documentElement.dataset.profile = "guest";
   const get = (id: string) => doc.getElementById(id) as HTMLElement;
   const controls: object[] = [];
+  const requests: string[] = [];
   const { flags, trackVersions } = server;
   const version = (id: string) => trackVersions.get(id) ?? 0;
   const bump = (id: string) => {
@@ -83,11 +90,14 @@ async function fixture(
   let searches = 0;
   let alternatives = 0;
   win.fetch = (async (url: string, opts: any) => {
+    requests.push(url);
+    if (options.guest) url = url.replace(/[?&]view=guest$/, "");
     let result: any = [];
     const body = JSON.parse(opts?.body ?? "{}");
     if (url === "/api/now")
       result = {
         connected: song !== undefined,
+        forbidden: options.forbidden,
         song,
         serverTime: 1000,
         trackRevision: song ? version((song as { id: string }).id) : undefined,
@@ -215,6 +225,7 @@ async function fixture(
     doc,
     navigator,
     controls,
+    requests,
     layoutQuery: desktop.media,
     setDesktop(wide: boolean) {
       desktop.matches = wide;
@@ -229,6 +240,64 @@ async function fixture(
     stored: () => server.saved,
   };
 }
+test("guest signs in directly and never uploads the owner's pending edits", async () => {
+  const outgoing: string[] = [];
+  const server = libraryServer();
+  server.socket = class {
+    constructor(url: string) { outgoing.push(url); }
+    close() {}
+  };
+  const target = "a".repeat(22);
+  const key = JSON.stringify(["二人", 0, "二人"]);
+  const correction = JSON.stringify({ [key]: "ふたり" });
+  const { win, doc, get, requests } = await fixture(
+    undefined, undefined, undefined, undefined, undefined, server, undefined, {
+      guest: true, languages: ["ja"], language: "ca",
+      storage: {
+        ["readings:" + target]: correction, furigana: "on",
+        ["yomi:guest:readings:" + "b".repeat(22)]: correction,
+      },
+    },
+  );
+  try {
+    expect(doc.documentElement.lang).toBe("ja");
+    expect(server.readings.has(target)).toBe(false);
+    expect(server.readings.get("b".repeat(22))?.values[key]).toBe("ふたり");
+    expect(win.localStorage.getItem("readings:" + target)).toBe(correction);
+    expect(requests).toContain("/api/now?view=guest");
+    expect(requests.filter(url => url.startsWith("/api/")).every(url => url.endsWith("view=guest"))).toBe(true);
+    expect(outgoing[0]).toEndWith("/api/live?view=guest");
+    expect(get("start").hidden).toBe(false);
+    const form = doc.querySelector<HTMLFormElement>('form[action^="/api/connect"]')!;
+    let submits = 0;
+    form.addEventListener("submit", event => { event.preventDefault(); submits++; });
+    get("link").click();
+    get("connect").click();
+    expect(submits).toBe(2);
+    expect(get("setup").hidden).toBe(true);
+    expect(form.action).toEndWith("/api/connect?view=guest");
+    expect(get("client").hasAttribute("disabled")).toBe(true);
+    expect(doc.querySelector('form[action="/logout?view=guest"]')).toBeTruthy();
+    expect(get("disconnect").getAttribute("action")).toBe("/api/disconnect?view=guest");
+    get("ruby").click();
+    expect(win.localStorage.getItem("yomi:guest:furigana")).toBe("off");
+    expect(win.localStorage.getItem("furigana")).toBe("on");
+  } finally { await win.close(); }
+});
+
+test("Spotify can accept consent but refuse access to a listener missing from the allowlist", async () => {
+  const { win, get } = await fixture(
+    null, undefined, undefined, undefined, undefined, undefined, undefined,
+    { guest: true, forbidden: true, languages: ["en"] },
+  );
+  try {
+    expect(get("initial").textContent).toContain("invited account");
+    expect(get("initial").hidden).toBe(false);
+    expect(get("start").hidden).toBe(false);
+    expect(get("idle").hidden).toBe(true);
+  } finally { await win.close(); }
+});
+
 test("idle opens Spotify and returning to Yomi picks up playback without a refresh", async () => {
   const { get, win, doc, setSong } = await fixture(null);
   try {

@@ -167,6 +167,7 @@
   "No se pudo confirmar el cambio en Spotify": "Couldn’t confirm the change in Spotify",
   "No se pudo consultar Spotify. Reintentando…": "Couldn’t reach Spotify. Retrying…",
   "Sin conexión con Spotify. Reintentando…": "Disconnected from Spotify. Retrying…",
+  "No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.": "Couldn’t connect to Spotify. Check that you’re using the invited account.",
   "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.": "Couldn’t connect. Check the Client ID and redirect URI.",
   "Sincronización pendiente": "Sync pending",
   "Original": "Original",

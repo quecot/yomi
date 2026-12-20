@@ -1,3 +1,4 @@
+import { bindProfile, guest, profileKey, profilePath } from "./profile";
 import { t, sourceLabel, seconds, localize } from "./i18n";
 import { watchInstall } from "./install";
 import { trackInput, lyricFocus } from "./focus";
@@ -61,6 +62,7 @@ const input = (id: string) => el(id) as HTMLInputElement;
 const sheet = el("sheet") as HTMLDialogElement;
 const lines = el("lines"),
   scroller = el("scroll");
+bindProfile();
 localize(refreshLanguage);
 trackInput(document);
 const verseFocus = lyricFocus(lines, scroller, () => follow(false));
@@ -74,7 +76,7 @@ const wordEffects = wordEffectSetting(
 );
 let waiting: HTMLElement | undefined;
 let landscape: ReturnType<typeof journeyView> | undefined;
-const storedView = localStorage.getItem("lyric-background");
+const storedView = localStorage.getItem(profileKey("lyric-background"));
 let lyricView: LyricView = storedView === "off" ? "plain"
   : storedView === "scenery" ? "scenery" : "both";
 let seasons: SeasonPlan = { changes: [] };
@@ -135,10 +137,10 @@ let revision = 0,
   pollTimer = 0,
   noticeTimer = 0,
   request: AbortController | undefined;
-let furigana = localStorage.getItem("furigana") !== "off",
+let furigana = localStorage.getItem(profileKey("furigana")) !== "off",
   worker: Worker | undefined,
   parts: Segment[][] | undefined;
-let katakana = localStorage.getItem("katakana") === "on";
+let katakana = localStorage.getItem(profileKey("katakana")) === "on";
 let englishWorker: Worker | undefined;
 let phonetics: Segment[][] | undefined;
 let trackRevision = -1,
@@ -170,7 +172,13 @@ click("copy", async () => {
     }, 2000);
   } catch {}
 });
-for (const id of ["link", "connect"]) click(id, () => show("setup"));
+for (const id of ["link", "connect"]) click(id, () => {
+  if (!guest) return show("setup");
+  // The Worker supplies the public Client ID for the second listener.
+  const client = input("client");
+  client.disabled = true;
+  client.form!.requestSubmit();
+});
 function updateSeasonPicker() {
   seasonPicker.value = seasonOverride ?? "";
   el("season-note").textContent =
@@ -261,8 +269,8 @@ function refreshLanguage() {
   } else if (noLyrics) scroller.setAttribute("aria-label", t("Instrumental"));
   else if (landscape) scroller.setAttribute("aria-label", t("Buscando letra"));
   relabelEmpty?.();
-  if (!el("initial").hidden && failures)
-    el("initial").textContent = t("No se pudo consultar Spotify. Reintentando…");
+  if (!el("initial").hidden && (failures || denied))
+    el("initial").textContent = denied ? inviteError() : t("No se pudo consultar Spotify. Reintentando…");
   if (modal.active() === "prefs") refreshSettings();
   if (input("kana").validity.customError)
     input("kana").setCustomValidity(t("Usa hiragana"));
@@ -274,7 +282,7 @@ click("settings", () => {
   show("prefs");
 });
 function key(name: string) {
-  return name + ":" + track?.id;
+  return profileKey(name + ":" + track?.id);
 }
 function adjust(delta: number) {
   offset = delta ? Math.max(-30000, Math.min(30000, offset + delta)) : 0;
@@ -296,14 +304,14 @@ function applyToggle() {
 }
 click("ruby", () => {
   furigana = !furigana;
-  localStorage.setItem("furigana", furigana ? "on" : "off");
+  localStorage.setItem(profileKey("furigana"), furigana ? "on" : "off");
   applyToggle();
 });
 input("katakana").checked = katakana;
 input("katakana").onchange = () => {
   wordEffects.reset();
   katakana = input("katakana").checked;
-  localStorage.setItem("katakana", katakana ? "on" : "off");
+  localStorage.setItem(profileKey("katakana"), katakana ? "on" : "off");
   if (katakana) readKatakana();
   else {
     englishWorker?.terminate();
@@ -634,7 +642,7 @@ function cycleView() {
     lyricView === "both" ? "plain" : lyricView === "plain" ? "scenery" : "both";
   // Keep older on/off preferences. A train-only view is independent of
   // whether the recording itself is marked as instrumental.
-  localStorage.setItem("lyric-background",
+  localStorage.setItem(profileKey("lyric-background"),
     lyricView === "plain" ? "off" : lyricView === "scenery" ? "scenery" : "on");
   applyLyricView();
   paint(true);
@@ -910,7 +918,7 @@ async function api(
   signal?: AbortSignal,
   retry = true,
 ): Promise<any> {
-  const r = await fetch("/api/" + path, {
+  const r = await fetch(profilePath("/api/" + path), {
     method: params ? "POST" : "GET",
     headers: params ? { "Content-Type": "application/json" } : {},
     body: params ? JSON.stringify(params) : undefined,
@@ -999,7 +1007,7 @@ async function load(song: Song, refresh = false, initial?: TrackState) {
       render(hit, hit.source);
       return;
     }
-    const choice = localStorage.getItem("version:" + song.id);
+    const choice = localStorage.getItem(profileKey("version:" + song.id));
     const detect = state !== null && state.instrumental !== false && !choice;
     if (detect && instrumentalVersion(song.title))
       return showInstrumental(song, "title");
@@ -1146,7 +1154,7 @@ function choose(data: Lyrics, source = "LRCLIB") {
     track = { ...data, image: "", at: 0, position: 0, playing: false };
     present(track);
   } else if (source === "LRCLIB")
-    localStorage.setItem("version:" + track.id, String(data.id));
+    localStorage.setItem(profileKey("version:" + track.id), String(data.id));
   render(data, source);
   if (manual) listenToText(true);
 }
@@ -1233,7 +1241,7 @@ function showEntry(
   const referenceFor = (raw: string) => {
     if (!song) return "";
     if (selectedReference && (sourceName === "Personal" ||
-        String(shown?.id) === localStorage.getItem("version:" + song.id)))
+        String(shown?.id) === localStorage.getItem(profileKey("version:" + song.id))))
       return selectedReference;
     return bestReference(song, suggestions, raw) || selectedReference || "";
   };
@@ -2178,7 +2186,11 @@ function paint(instant: boolean) {
   );
 }
 let failures = 0,
+  denied = false,
   networkTime = 0;
+function inviteError() {
+  return t("No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.");
+}
 let silentSince: number | undefined;
 function listenToText(refresh = false) {
   if (!manual || document.hidden || !rows.some(row => hasKanji(row.text))) return;
@@ -2211,6 +2223,18 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     undoRemote = undefined;
     connected = data.connected;
     canControl = !!data.controls;
+    // Spotify can grant consent before the account is on the app's allowlist.
+    denied = guest && !!data.forbidden;
+    if (denied) {
+      installReady(false);
+      home();
+      el("idle").hidden = true;
+      el("start").hidden = false;
+      el("initial").hidden = false;
+      el("initial").textContent = inviteError();
+      delay = data.retry ?? 30000;
+      return;
+    }
     if (data.error) {
       delay = data.retry || 6000;
       throw new Error();
@@ -2307,6 +2331,7 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     if (ctrl !== request || manual || document.hidden) return;
     void keepScreenOn(false);
     failures++;
+    denied = false;
     installReady(false);
     delay = Math.max(delay, Math.min(30000, 2500 * 2 ** Math.min(4, failures)));
     if (!track) {
@@ -2354,7 +2379,9 @@ const installReady = watchInstall();
 const query = new URLSearchParams(location.search);
 if (query.has("error"))
   toast(
-    t("No se pudo conectar. Comprueba el Client ID y la dirección de retorno."),
+    guest
+      ? inviteError()
+      : t("No se pudo conectar. Comprueba el Client ID y la dirección de retorno."),
   );
 if (location.search) history.replaceState(null, "", "/");
 desktop.addEventListener("change", layout);

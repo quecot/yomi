@@ -1,3 +1,4 @@
+import { profileKey } from "./profile";
 export const languages = {
   ca: "Català",
   de: "Deutsch",
@@ -12,7 +13,7 @@ export const languages = {
   "zh-Hant": "繁體中文",
 } as const;
 export type Language = keyof typeof languages;
-export const preferenceKey = "yomi:language";
+export const preferenceKey = profileKey("yomi:language");
 
 export function isLanguage(value: unknown): value is Language {
   return typeof value === "string" && Object.hasOwn(languages, value);

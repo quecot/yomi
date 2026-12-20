@@ -6,6 +6,7 @@
   "scripts": {
     "build": "bun prepare.ts && astro build",
     "test": "bun test",
+    "test:profiles": "node scripts/test-profiles.mjs",
     "deploy": "bun run build && wrangler deploy",
     "check": "wrangler types && tsc --noEmit && tsc -p tsconfig.worker.json",
     "release:check": "bun run build && bun run check && bun test && wrangler deploy --dry-run"

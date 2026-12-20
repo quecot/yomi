@@ -1,3 +1,4 @@
+import { profilePath } from "./profile";
 import type { Song } from "./timing";
 import type { Carriage } from "./boarding";
 import type { Season } from "./daylight";
@@ -18,6 +19,7 @@ export type Snapshot = {
   serverTime: number;
   processing?: number;
   error?: boolean;
+  forbidden?: boolean;
   retry?: number;
   nextRead?: number;
   trackRevision?: number;
@@ -48,7 +50,7 @@ export function playbackChannel<State>(
     if (socket || Date.now() < reconnectAt || typeof WebSocket === "undefined")
       return;
     try {
-      const ws = new WebSocket("wss://" + location.host + "/api/live");
+      const ws = new WebSocket("wss://" + location.host + profilePath("/api/live"));
       socket = ws;
       ws.onopen = () => {
         if (socket !== ws) return;

@@ -167,6 +167,7 @@
   "No se pudo confirmar el cambio en Spotify": "Spotifyに変更が反映されたか確認できませんでした",
   "No se pudo consultar Spotify. Reintentando…": "Spotifyの再生情報を取得できませんでした。再試行中…",
   "Sin conexión con Spotify. Reintentando…": "Spotifyに接続できません。再接続中…",
+  "No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.": "Spotify に接続できませんでした。招待されたアカウントを使っているか確認してください。",
   "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.": "接続できませんでした。クライアントIDとリダイレクトURIを確認してください。",
   "Sincronización pendiente": "同期待ち",
   "Original": "いつものすがた",

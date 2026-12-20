@@ -1,3 +1,4 @@
+import { signedOut } from "./profile";
 import { deviceLanguage, languageChoice, type Language } from "./language";
 
 // The public sign-in and offline pages need only these few messages.
@@ -19,5 +20,6 @@ function applyLanguage() {
     if (node.textContent !== value) node.textContent = value;
   }
 }
+if (document.getElementById("pass")) signedOut();
 applyLanguage();
 window.addEventListener("languagechange", applyLanguage);

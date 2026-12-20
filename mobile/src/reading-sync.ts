@@ -1,11 +1,12 @@
+import { profileKey } from "./profile";
 import { t } from "./i18n";
 import {
   readingTarget, validCorrection, type Corrections, type ReadingRequest, type ReadingState,
 } from "./reading-state";
 
 type Local = ReadingState & { edits: Corrections; imports: Corrections };
-const prefix = "reading-sync:";
-const legacy = "readings:";
+const prefix = profileKey("reading-sync:");
+const legacy = profileKey("readings:");
 
 function visible(local: Local) {
   return { ...local.imports, ...local.values, ...local.edits };

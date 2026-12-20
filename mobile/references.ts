@@ -232,14 +232,14 @@ function base64(data: Uint8Array) {
   return chunks.join("");
 }
 
-export async function analyze(t: RequestTrack, ai: Ai, reserve: () => boolean) {
+export async function analyze(t: RequestTrack, ai: Ai, reserve: () => boolean | Promise<boolean>) {
   const timed = await timedLyrics(t).catch(() => null);
   if (timed) return { ...timed, provider: "lrc" as const };
   if (t.duration > 600000 || t.lines.length < 4) return null;
   const data =
     (await bandcampAudio(t).catch(() => null)) ??
     (await archiveAudio(t).catch(() => null));
-  if (!data || !data.length || !reserve()) return null;
+  if (!data || !data.length || !(await reserve())) return null;
   const lyric = t.lines.join(" ");
   const language = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(lyric)
     ? "ja"

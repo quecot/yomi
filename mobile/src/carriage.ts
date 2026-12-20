@@ -1,3 +1,4 @@
+import { profileKey } from "./profile";
 import { board, validTicket, type Carriage } from "./boarding";
 import type { Random } from "./ink";
 export { board, liveries, coats, type Carriage } from "./boarding";
@@ -10,7 +11,7 @@ export function ticketBook(
   const memory = new Map<string, Carriage>();
   function save(id: string, car: Carriage) {
     try {
-      storage?.setItem("yomi:carriage:v1:" + id, JSON.stringify(car));
+      storage?.setItem(profileKey("yomi:carriage:v1:" + id), JSON.stringify(car));
     } catch {
       /* The in-memory ticket still works until this page closes. */
     }
@@ -42,7 +43,7 @@ export function ticketBook(
     if (!id) return board(previous, random);
     const known = memory.get(id);
     if (known) return known;
-    const key = "yomi:carriage:v1:" + id;
+    const key = profileKey("yomi:carriage:v1:" + id);
     let stored: unknown;
     try {
       const value = storage?.getItem(key);

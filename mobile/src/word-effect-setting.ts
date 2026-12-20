@@ -1,3 +1,4 @@
+import { profileKey } from "./profile";
 import { t } from "./i18n";
 import type { createWordEffects } from "./word-effects";
 import type { EffectMode } from "./word-effects/sequence";
@@ -14,8 +15,8 @@ export function wordEffectSetting(
   load: () => Promise<Library>,
   notify: (text: string) => void,
 ) {
-  const key = "word-effects";
-  const modeKey = "word-effect-mode";
+  const key = profileKey("word-effects");
+  const modeKey = profileKey("word-effect-mode");
   const doc = input.ownerDocument;
   const storage = doc.defaultView!.localStorage;
   const options = doc.getElementById("word-effect-modes") as HTMLFieldSetElement;

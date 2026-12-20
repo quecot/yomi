@@ -1,3 +1,4 @@
+import { profileKey } from "./profile";
 import { t } from "./i18n";
 // Ignore finger jitter before taking over a tap. A longer vertical pull
 // commits the change even if it starts on a playback button.
@@ -18,7 +19,7 @@ export function playbackDrawer(
   const panel = doc.getElementById("playback")!;
   const follow = doc.getElementById("follow")!;
   const source = doc.getElementById("source")!;
-  const key = "playback-collapsed";
+  const key = profileKey("playback-collapsed");
   let expanded = localStorage.getItem(key) !== "yes";
   let animation: Animation | undefined;
   let suppressClick = false;

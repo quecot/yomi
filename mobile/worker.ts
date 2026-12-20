@@ -17,7 +17,7 @@ import { origin, passportEdition, providerHeaders } from "./generated/site";
 import { trainSession } from "./train-session";
 import type { Carriage } from "./src/boarding";
 const callback = origin + "/callback";
-type Secrets = Env & { PASSWORD: string };
+type Secrets = Env & { PASSWORD: string; GUEST_PASSWORD?: string };
 const bytes = (text: string) => new TextEncoder().encode(text);
 const base64 = (data: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(data)))
@@ -29,7 +29,7 @@ async function equal(a: string, b: string) {
   const hash = (s: string) => crypto.subtle.digest("SHA-256", bytes(s));
   return crypto.subtle.timingSafeEqual(await hash(a), await hash(b));
 }
-async function sign(secret: string, expires: string) {
+async function sign(secret: string, payload: string) {
   const key = await crypto.subtle.importKey(
     "raw",
     bytes(secret),
@@ -38,20 +38,39 @@ async function sign(secret: string, expires: string) {
     ["sign"],
   );
   return base64(
-    await crypto.subtle.sign("HMAC", key, bytes("yomi-session:" + expires)),
+    await crypto.subtle.sign("HMAC", key, bytes("yomi-session:" + payload)),
   );
 }
-async function sessionExpiry(req: Request, secret: string) {
-  const match = req.headers
-    .get("cookie")
-    ?.match(/(?:^|; *)__Host-yomi=(\d+)\.([\w-]+)(?:;|$)/);
-  return match &&
-    +match[1] > Date.now() &&
-    (await equal(match[2], await sign(secret, match[1])))
-    ? Number(match[1])
-    : 0;
+// The original password, cookie format and Durable Object name remain valid.
+// Only a verified session selects a player. A URL or request body never can.
+type Profile = "owner" | "guest";
+function guestSecret(env: Secrets) {
+  const value = env.GUEST_PASSWORD;
+  return value && value.length >= 16 && value.length <= 200 && value !== env.PASSWORD ? value : undefined;
 }
-function redirect(location: string, cookie?: string) {
+async function login(pass: string, env: Secrets) {
+  const guest = guestSecret(env);
+  const [isOwner, isGuest] = await Promise.all([
+    equal(pass, env.PASSWORD),
+    equal(pass, guest ?? env.PASSWORD),
+  ]);
+  if (!isOwner && !(guest && isGuest)) return;
+  const profile: Profile = isOwner ? "owner" : "guest";
+  const payload = [isOwner ? "o" : "g", Date.now() + 15552000000, random()].join(".");
+  const signature = await sign(isOwner ? env.PASSWORD : guest!, payload);
+  return { profile, cookie: payload + "." + signature };
+}
+async function session(req: Request, env: Secrets) {
+  const match = req.headers.get("Cookie")?.match(
+    /(?:^|; *)__Host-yomi=((?:([og])\.)?(\d{13})(?:\.([\w-]{43}))?)\.([\w-]{43})(?:;|$)/,
+  );
+  if (!match || !!match[2] !== !!match[4] || +match[3] <= Date.now()) return;
+  const profile: Profile = match[2] === "g" ? "guest" : "owner";
+  const key = profile === "guest" ? guestSecret(env) : env.PASSWORD;
+  if (key && await equal(match[5], await sign(key, match[1])))
+    return { profile, expires: +match[3], tag: match[4] ?? match[5] };
+}
+function redirect(location: string, cookie?: string, handoff?: string) {
   const headers = new Headers({ location });
   if (cookie !== undefined)
     headers.set(
@@ -60,6 +79,12 @@ function redirect(location: string, cookie?: string) {
         cookie +
         "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=" +
         (cookie ? 15552000 : 0),
+    );
+  if (handoff !== undefined)
+    headers.append(
+      "Set-Cookie",
+      "__Host-yomi-return=" + handoff +
+        "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=" + (handoff ? 600 : 0),
     );
   return new Response(null, { status: 303, headers });
 }
@@ -73,7 +98,9 @@ type Connection = {
 type Pending = {
   client: string;
   verifier: string;
+  tag: string;
   state: string;
+  handoff?: { ticket: string; code: string };
   expires: number;
 };
 type Playback = {
@@ -98,6 +125,7 @@ type Result = {
   connected: boolean;
   retry?: number;
   error?: boolean;
+  forbidden?: boolean;
   serverTime?: number;
   processing?: number;
 };
@@ -174,7 +202,9 @@ export class Player extends DurableObject<Secrets> {
       await this.ctx.storage.setAlarm(Date.now() + 250);
     return { pending: key };
   }
-  private reserve(ms: number) {
+  // Keep the pre-existing deployment-wide allowance. Only the duration
+  // crosses the boundary, never the track, recording or transcript.
+  reserve(ms: number) {
     const day = Math.floor(Date.now() / 86400000);
     const usage = this.kv.get<{ day: number; ms: number }>("ai-budget");
     const total = (usage?.day === day ? usage.ms : 0) + ms + 2000;
@@ -195,7 +225,12 @@ export class Player extends DurableObject<Secrets> {
     const t: RequestTrack = JSON.parse(String(job.job));
     let result: Timing | null = null;
     try {
-      result = await analyze(t, this.env.AI, () => this.reserve(t.duration));
+      const players = this.env.PLAYER;
+      result = await analyze(t, this.env.AI, () =>
+        this.ctx.id.equals(players.idFromName("owner"))
+          ? this.reserve(t.duration)
+          : players.getByName("owner").reserve(t.duration),
+      );
     } catch {
       // Failed analysis must never take down the library or player.
     }
@@ -448,13 +483,14 @@ export class Player extends DurableObject<Secrets> {
   // The Worker verifies the cookie and Origin before upgrading the connection.
   fetch(request: Request) {
     const expires = Number(request.headers.get("X-Yomi-Expires"));
+    const tag = request.headers.get("X-Yomi-Session");
     if (
-      !(expires > Date.now()) ||
+      !tag || !(expires > Date.now()) ||
       request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
     )
       return new Response(null, { status: 403 });
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment(expires);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -533,15 +569,29 @@ export class Player extends DurableObject<Secrets> {
   private get kv() {
     return this.ctx.storage.kv;
   }
-  async start(client: string) {
+  // This public ID is the only Spotify configuration shared by the two players.
+  spotifyClient() {
+    return this.kv.get<Connection>("connection")?.client ?? this.kv.get<string>("client-id");
+  }
+  logout(tag: string) {
+    if (this.kv.get<Pending>("oauth")?.tag === tag) this.kv.delete("oauth");
+    for (const ws of this.ctx.getWebSockets(tag)) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.serializeAttachment(0);
+        ws.close(1008, "Signed out");
+      }
+    }
+  }
+  async start(client: string, tag: string, guest: boolean) {
     const verifier = random(),
-      state = random();
+      state = (guest ? "g." : "") + random();
     const challenge = base64(
       await crypto.subtle.digest("SHA-256", bytes(verifier)),
     );
     this.kv.put("oauth", {
       client,
       verifier,
+      tag,
       state,
       expires: Date.now() + 600000,
     });
@@ -555,6 +605,7 @@ export class Player extends DurableObject<Secrets> {
         scope: "user-read-currently-playing user-modify-playback-state",
         code_challenge: challenge,
         code_challenge_method: "S256",
+        ...(guest ? { show_dialog: "true" } : {}),
       })
     );
   }
@@ -565,10 +616,28 @@ export class Player extends DurableObject<Secrets> {
       signal: AbortSignal.timeout(8000),
     });
   }
-  async finish(state: string, code: string) {
+  // An installed iOS app can return from Spotify in a separate Safari session.
+  // Keep the code server-side until that browser proves the same password.
+  handoff(state: string, code: string) {
     const p = this.kv.get<Pending>("oauth");
-    if (!p || p.expires < Date.now() || !state || p.state !== state)
-      return false;
+    if (!p || !code || p.expires <= Date.now() || p.state !== state || p.handoff)
+      return;
+    const ticket = random();
+    this.kv.put("oauth", { ...p, handoff: { ticket, code } });
+    return ticket;
+  }
+  async finish(reply: { state: string; code: string; tag: string } | { ticket: string }) {
+    const p = this.kv.get<Pending>("oauth");
+    if (!p || p.expires <= Date.now()) return false;
+    let code: string;
+    if ("ticket" in reply) {
+      if (!p.handoff || p.handoff.ticket !== reply.ticket) return false;
+      code = p.handoff.code;
+    } else {
+      if (p.handoff || !reply.state || p.state !== reply.state || p.tag !== reply.tag)
+        return false;
+      code = reply.code;
+    }
     this.kv.delete("oauth");
     if (!code) return false;
     const gen = this.generation;
@@ -584,6 +653,7 @@ export class Player extends DurableObject<Secrets> {
     if (!t.refresh_token || !t.access_token || gen !== this.generation)
       return false;
     this.reset();
+    this.kv.put("client-id", p.client);
     this.kv.put("connection", {
       client: p.client,
       access: t.access_token,
@@ -607,12 +677,14 @@ export class Player extends DurableObject<Secrets> {
     this.kv.delete("oauth");
   }
   disconnect() {
+    const client = this.spotifyClient();
+    if (client) this.kv.put("client-id", client);
     this.reset();
     return true;
   }
-  reconnect() {
+  reconnect(tag: string, guest: boolean) {
     const c = this.kv.get<Connection>("connection");
-    return c ? this.start(c.client) : null;
+    return c ? this.start(c.client, tag, guest) : null;
   }
   private controlling = false;
   async command(action: string, position: number, id: string) {
@@ -707,7 +779,7 @@ export class Player extends DurableObject<Secrets> {
   ): Promise<Result & { nextRead?: number }> {
     const received = Date.now();
     if (this.backoff > Date.now())
-      return { connected: true, retry: this.backoff - Date.now(), error: true };
+      return { connected: true, retry: this.backoff - Date.now(), error: true, forbidden: this.recent?.forbidden };
     const gen = this.generation;
     if (received >= this.slowUntil) this.sampleInterval = 900;
     let publish = false,
@@ -844,9 +916,9 @@ export class Player extends DurableObject<Secrets> {
         this.kv.put("connection", c);
       }
       if (r.status === 429) this.cooldown(r);
-      else this.backoff = Date.now() + 5000;
+      else this.backoff = Date.now() + (r.status === 403 ? 30000 : 5000);
       const retry = this.backoff - Date.now();
-      return { connected: true, error: true, retry };
+      return { connected: true, error: true, forbidden: r.status === 403, retry };
     }
     const p = await r.json<any>(),
       item = p.item;
@@ -917,7 +989,6 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     post = req.method === "POST";
   if (url.origin !== origin)
     return new Response(null, { status: 403 });
-  const player = env.PLAYER.getByName("owner");
   if (!env.PASSWORD || env.PASSWORD.length < 16)
     return new Response(null, { status: 503 });
   if (!post && req.method !== "GET" && req.method !== "HEAD")
@@ -928,7 +999,10 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     post &&
     Number(
       req.headers.get("content-length") ??
-        (path === "/logout" || path === "/api/disconnect" ? 0 : Infinity),
+        (["/logout", "/api/authorize", "/api/disconnect"].includes(path) ||
+        (path === "/api/connect" && url.searchParams.get("view") === "guest")
+          ? 0
+          : Infinity),
     ) >
       (path === "/api/save"
         ? 180000
@@ -941,17 +1015,18 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     return new Response(null, { status: 413 });
   if (path === "/login" && post) {
     const pass = String((await req.formData()).get("password") || "");
-    if (!(await equal(pass, env.PASSWORD))) return redirect("/#clave");
-    const exp = String(Date.now() + 15552000000);
-    return redirect("/", exp + "." + (await sign(env.PASSWORD, exp)));
-  }
-  if (path === "/logout" && post) return redirect("/", "");
-  if (path === "/callback" && !post) {
-    const ok = await player.finish(
-      url.searchParams.get("state") || "",
-      url.searchParams.get("code") || "",
-    );
-    return redirect(ok ? "/?spotify=ok" : "/?error=spotify");
+    const loginResult = await login(pass, env);
+    if (!loginResult) return redirect("/#clave");
+    const old = await session(req, env);
+    if (old) await env.PLAYER.getByName(old.profile).logout(old.tag);
+    const ticket = req.headers.get("Cookie")?.match(
+      /(?:^|; *)__Host-yomi-return=([\w-]{43})(?:;|$)/,
+    )?.[1];
+    if (ticket) {
+      const ok = await env.PLAYER.getByName(loginResult.profile).finish({ ticket });
+      return redirect(ok ? "/?spotify=ok" : "/?error=spotify", loginResult.cookie, "");
+    }
+    return redirect("/", loginResult.cookie);
   }
   const asset = (name: string) =>
     env.ASSETS.fetch(new Request(origin + name, { method: req.method }));
@@ -968,10 +1043,41 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     ].includes(path)
   )
     return asset(path);
-  const expires = await sessionExpiry(req, env.PASSWORD);
-  if (!expires) {
+  const auth = await session(req, env);
+  if (path === "/callback" && req.method === "GET") {
+    const state = url.searchParams.get("state") ?? "";
+    const code = url.searchParams.get("code") ?? "";
+    if (!/^(?:g\.)?[\w-]{43}$/.test(state) || code.length > 2048)
+      return redirect("/?error=spotify");
+    if (!auth) {
+      // A state prefix only routes the one-time handoff. It cannot sign in,
+      // read a profile or exchange an authorization code on its own.
+      const profile = state.startsWith("g.") ? "guest" : "owner";
+      if (profile === "guest" && !guestSecret(env)) return redirect("/?error=spotify");
+      const ticket = await env.PLAYER.getByName(profile).handoff(state, code);
+      return ticket ? redirect("/", undefined, ticket) : redirect("/?error=spotify");
+    }
+    const ok = await env.PLAYER.getByName(auth.profile).finish({ state, code, tag: auth.tag });
+    return redirect(ok ? "/?spotify=ok" : "/?error=spotify", undefined, "");
+  }
+  if (!auth) {
     if (path === "/" && !post) return asset("/login.html");
+    if (path === "/logout" && post) return redirect("/", "", "");
     return new Response(null, { status: 401 });
+  }
+  const guest = auth.profile === "guest";
+  // Prevent a tab opened under the other login from syncing its local
+  // edits, controlling playback or submitting a stale form after a switch.
+  if ((path.startsWith("/api/") || path === "/logout") &&
+      (url.searchParams.get("view") ?? "owner") !== auth.profile) {
+    if (post && ["/logout", "/api/connect", "/api/authorize", "/api/disconnect"].includes(path))
+      return redirect("/");
+    return new Response(null, { status: 401 });
+  }
+  const player = env.PLAYER.getByName(auth.profile);
+  if (path === "/logout" && post) {
+    await player.logout(auth.tag);
+    return redirect("/", "", "");
   }
   if (path === "/api/live" && !post) {
     if (
@@ -980,13 +1086,19 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     )
       return new Response(null, { status: 403 });
     return player.fetch(origin + path, {
-      headers: { Upgrade: "websocket", "X-Yomi-Expires": String(expires) },
+      headers: {
+        Upgrade: "websocket",
+        "X-Yomi-Expires": String(auth.expires),
+        "X-Yomi-Session": auth.tag,
+      },
     });
   }
   if (path === "/api/connect" && post) {
-    const client = String((await req.formData()).get("client") || "").trim();
-    return /^[a-f0-9]{32}$/i.test(client)
-      ? redirect(await player.start(client))
+    const client = guest
+      ? (await env.PLAYER.getByName("owner").spotifyClient()) ?? (await player.spotifyClient())
+      : String((await req.formData()).get("client") || "").trim();
+    return client && /^[a-f0-9]{32}$/i.test(client)
+      ? redirect(await player.start(client, auth.tag, guest))
       : redirect("/?error=client");
   }
   if (path === "/api/disconnect" && post) {
@@ -994,7 +1106,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     return redirect("/");
   }
   if (path === "/api/authorize" && post)
-    return redirect((await player.reconnect()) || "/?error=client");
+    return redirect((await player.reconnect(auth.tag, guest)) || "/?error=client");
   if (path === "/api/control" && post) {
     const { action, position, id } = await req.json<{
       action: string;
@@ -1131,7 +1243,14 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     return Response.json(await player.save(item));
   }
   if (path === "/api/lyrics" && post) return lyrics(req);
-  if (!post) return asset(path === "/" ? "/index.html" : url.pathname);
+  if (!post) {
+    const response = await asset(path === "/" ? "/index.html" : url.pathname);
+    if (guest && response.headers.get("Content-Type")?.startsWith("text/html"))
+      return new HTMLRewriter()
+        .on("html", { element(el) { el.setAttribute("data-profile", "guest"); } })
+        .transform(response);
+    return response;
+  }
   return new Response(null, { status: 404 });
 }
 export default {

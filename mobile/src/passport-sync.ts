@@ -1,3 +1,4 @@
+import { profileKey } from "./profile";
 import {
   batchSize,
   keyOf,
@@ -28,9 +29,9 @@ export function passportSync(
     throw RangeError("Invalid passport edition");
   // An offline device may still have discoveries from before a reset.
   // Keep queues disjoint, even when two tabs hold the same costume.
-  const prefix = edition
+  const prefix = profileKey(edition
     ? "yomi:passport:" + edition + ":pending:"
-    : "yomi:passport:pending:";
+    : "yomi:passport:pending:");
   const tickets = new Map<string, Encounter>();
   const pending = new Map<string, Encounter>();
   let version = 0,

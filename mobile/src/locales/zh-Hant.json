@@ -167,6 +167,7 @@
   "No se pudo confirmar el cambio en Spotify": "無法確認 Spotify 是否已執行操作",
   "No se pudo consultar Spotify. Reintentando…": "無法取得 Spotify 播放資訊，正在重試…",
   "Sin conexión con Spotify. Reintentando…": "Spotify 連線已中斷，正在重試…",
+  "No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.": "無法連結 Spotify。請確認你使用的是受邀帳號。",
   "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.": "無法連線，請確認 Client ID 和重新導向網址。",
   "Sincronización pendiente": "等待同步",
   "Original": "原始造型",
