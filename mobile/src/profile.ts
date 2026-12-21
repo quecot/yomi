@@ -6,7 +6,7 @@ export const guest = typeof document !== "undefined" &&
 const epoch = Number(typeof document !== "undefined" && document.documentElement?.dataset?.epoch || 0);
 const scope = guest ? "yomi:guest:" : "";
 const version = (n: number) => "yomi:history:" + n + ":";
-const personal = /^(?:reading-sync:|readings:|offset:|version:|yomi:passport:|yomi:carriage:)/;
+const personal = /^(?:reading-sync:|readings:|offset:|version:|lyric-prefs:|yomi:passport:|yomi:carriage:|furigana$|katakana$|word-effects$|word-effect-mode$)/;
 
 // Epoch zero keeps every existing device's storage keys. A pending upload
 // from an old tab can never be read by a freshly cleared profile.

@@ -179,6 +179,7 @@ for (const path of [
   "src/PrivacyLink.astro",
   "src/privacy-content.ts",
   "src/Sleeve.astro",
+  "src/TicketIcon.astro",
   "src/Install.astro",
   "public/manifest.webmanifest",
 ])

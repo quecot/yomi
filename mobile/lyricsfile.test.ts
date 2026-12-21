@@ -169,6 +169,57 @@ test("drops an overlapping final hold, rejects a syllable that starts in the nex
   expect(lrclibLrc(raw, document(pair(10300)))).toBe(lrclibLrc(raw));
 });
 
+test("preserves the last onset if a Lyricsfile ends right on that word", () => {
+  const raw = "[00:10.10] Go home!\n[00:12] Next";
+  const file = document(pair(10000).replace("11300", "10700"));
+  const result = lrclibLrc(raw, file)!;
+  expect(parseLrc(result)).toEqual([
+    {
+      text: "Go home!",
+      ms: 10000,
+      marks: [
+        { at: 0, ms: 10000 },
+        { at: 3, ms: 10700 },
+      ],
+    },
+    { text: "Next", ms: 12000 },
+  ]);
+  expect(lrclibLrc(result, file)).toBe(result);
+});
+
+test("a final onset must fit before the next resolved verse, even if its start changed", () => {
+  const first = pair(10000).replace("11300", "10700");
+  for (const time of ["10.60", "10.70"]) {
+    const raw = "[00:10] Go home\n[00:" + time + "] Next";
+    expect(lrclibLrc(raw, document(first))).toBe(lrclibLrc(raw));
+  }
+  const raw = "[00:10] Go home\n[00:10.95] Red bird";
+  const second = pair(10680).replaceAll("Go", "Red").replaceAll("home", "bird");
+  const lines = parseLrc(lrclibLrc(raw, document(first + "\n" + second))!);
+  expect(lines[0].marks).toBeUndefined();
+  expect(lines[1].ms).toBe(10680);
+});
+
+test("only an unambiguous final word may start at end_ms", () => {
+  const raw = "[00:10] Go home";
+  const pairAtEnd = pair(10000).replace("11300", "10700");
+  for (const block of [
+    pairAtEnd + "\n    end_ms: 10700",
+    pairAtEnd + "\n    end_ms: 10701",
+    pairAtEnd.replace("10700", "10699"),
+    pairAtEnd
+      .replace("'Go '", "'Go home'")
+      .split("\n  - text: home")[0]
+      .replace("    start_ms: 10000", "    start_ms: 10700"),
+    pairAtEnd.replace("    start_ms: 10000", "    start_ms: 10700"),
+  ])
+    expect(lrclibLrc(raw, document(block))).toBe(lrclibLrc(raw));
+  const punctuation = "[00:10] Go !";
+  expect(
+    lrclibLrc(punctuation, document(pairAtEnd.replaceAll("home", "!"))),
+  ).toBe(lrclibLrc(punctuation));
+});
+
 test("malformed, ambiguous or unrelated data cannot replace the original", () => {
   const raw = "[00:10.00] Go home";
   const clean = lrclibLrc(raw);

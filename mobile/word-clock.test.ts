@@ -4,6 +4,7 @@ import { createWordClock } from "./src/word-clock";
 import { phrasing } from "./src/phrasing";
 import { parseLrc, validMarks, type Line } from "./src/timing";
 import { sequence } from "./src/word-effects/sequence";
+import { plan } from "./src/sync";
 
 function verse(text: string, duration: number) {
   const until = 1000 + duration;
@@ -254,6 +255,99 @@ test("no speculative movement on rests, endings, crowded or slow lines", () => {
   ] as const) expect(verse(text, duration).inferred()).toBeUndefined();
   expect(createWordClock([{ text: "a passing train", ms: 2000 }])(0, 4000).inferred())
     .toBeUndefined();
+});
+
+test("long, continuous verses follow a matching local cadence in legible groups", () => {
+  for (const text of [
+    "あしたの朝にはきっと海まで走っていけるよ",
+    "el viento se lleva las últimas hojas del camino que baja despacio hasta el río",
+    "des de la finestra de casa teva veig la lluna que surt entre les muntanyes",
+    "when the morning comes we will be running all the way back home together",
+  ]) {
+    const rows = ["a " + text, text, "b " + text, "end"].map((text, i) => ({ text, ms: i * 4800 }));
+    const original = structuredClone(rows);
+    const clock = createWordClock(rows)(1, 9600);
+    const marks = clock.inferred()!;
+    expect(marks.length).toBeGreaterThanOrEqual(4);
+    expect(marks.at(-1)!.ms).toBeGreaterThan(8000);
+    let last = 4800;
+    for (const { at, ms } of marks) {
+      expect(ms).toBe(clock.onset(at));
+      expect(ms - last).toBeGreaterThanOrEqual(480);
+      last = ms;
+    }
+    expect(rows).toEqual(original);
+    expect(verse(text, 4800).inferred()).toBeUndefined(); // No corroboration.
+    rows[1].text = text.replace(/^(....)/u, "$1, ");
+    expect(createWordClock(rows)(1, 9600).inferred()).toBeUndefined();
+  }
+});
+
+test("an exact stop can bound a long verse and fast sounds remain grouped", () => {
+  const text = "あしたの朝にはきっと海まで走っていけるよ";
+  const line = { text, ms: 100, marks: [{ at: text.length, ms: 4900 }] };
+  const clock = createWordClock([line])(0, 4900);
+  expect(clock.inferred()!.length).toBeGreaterThan(2);
+  expect(clock.onset(text.length)).toBe(4900);
+  const rapid = verse("ほらここにいるよ", 720).inferred()!;
+  expect(rapid.length).toBeGreaterThan(0);
+  expect(rapid.length).toBeLessThanOrEqual(3);
+  expect(rapid[0].ms).toBeGreaterThanOrEqual(1180);
+  expect(rapid.at(-1)!.ms).toBeLessThanOrEqual(1540);
+});
+
+test("a shorter reprise cannot prove a long break even with a matching lead-in", () => {
+  const lead = "find the old station", text = "the fire of the moon";
+  const rows = [
+    { text: lead, ms: 0 }, { text, ms: 2100 }, { text: "then", ms: 4100 },
+    { text: lead, ms: 6100 }, { text, ms: 8200 }, { text: "next", ms: 27000 },
+  ];
+  const pulse = () => createWordClock(rows)(4, 27000).inferred();
+  expect(pulse()).toBeUndefined();
+  rows[3].text = "a different place";
+  expect(pulse()).toBeUndefined();
+  rows[3] = { text: lead, ms: 5000 };
+  expect(pulse()).toBeUndefined();
+});
+
+test("an identical chorus can reuse real syllables, without overwriting any source marks", () => {
+  const text = "canción del río";
+  const source = [{ at: 3, ms: 1100 }, { at: 8, ms: 3100 }, { at: 12, ms: 4500 }];
+  const rows: Line[] = [
+    { text, ms: 0, marks: source }, { text: "verse", ms: 6000 },
+    { text, ms: 12000 }, { text: "end", ms: 18120 },
+  ];
+  const clock = () => createWordClock(rows)(2, rows[3].ms);
+  const original = structuredClone(rows);
+  const copied = clock().inferred()!;
+  expect(copied).toEqual(source.map(({ at, ms }) => ({ at, ms: 12000 + Math.round(ms * 1.02) })));
+  for (const mark of copied) expect(clock().onset(mark.at)).toBe(mark.ms);
+  expect(rows).toEqual(original);
+  rows[2].marks = [{ at: 8, ms: 15300 }];
+  expect(clock().inferred()).toBeUndefined();
+  expect(clock().onset(8)).toBe(15300);
+  delete rows[2].marks;
+  rows[3].ms = 18400;
+  expect(clock().inferred()).toBeUndefined();
+  rows[3].ms = 18000;
+  rows[2].text = "canción del mar";
+  expect(clock().inferred()).toBeUndefined();
+  rows[2].text = text;
+  rows[0].marks = [{ at: 0, ms: 800 }, ...source];
+  expect(clock().inferred()).toBeUndefined();
+  rows[0].marks = source;
+  rows[1].estimated = true;
+  expect(clock().inferred()).toBeUndefined();
+});
+
+test("a missing timestamp does not suppress other reliable verse pairs", () => {
+  const raw = "[00:02]the fire of the moon\n[00:04]the tiny train rolls\na missing line\n[00:08]we are here today\n[00:10]end";
+  const { rows, estimated } = plan(raw, 30000);
+  expect(estimated).toBeTrue();
+  expect(rows.map(row => !!row.estimated)).toEqual([false, false, true, false, false]);
+  const clock = createWordClock(rows);
+  expect(rows.slice(0, -1).map((_, i) => !!clock(i, rows[i + 1].ms).inferred()))
+    .toEqual([true, false, false, true]);
 });
 
 test("the two illustration modes and pulse share the same clock", () => {

@@ -1,6 +1,8 @@
 // UTF-16 offsets in the untouched verse, before trimming or adding readings.
 export type WordMark = { at: number; ms: number };
-export type Line = { ms: number; text: string; marks?: WordMark[] };
+// Only a missing line start is estimated here. Word estimates live in the
+// animation layer and are never exported as timestamps.
+export type Line = { ms: number; text: string; marks?: WordMark[]; estimated?: boolean };
 export type Track = {
   id: string;
   title: string;
@@ -13,6 +15,8 @@ export type Timing = {
   starts: number[];
   rests: number[];
   matched?: number;
+  // Indices in starts, before rest markers or repeated lines are inserted.
+  unmatched?: number[];
   provider?: "audio" | "lrc";
   reprises?: { index: number; ms: number }[];
   words?: { ms: number; marks: WordMark[] }[];

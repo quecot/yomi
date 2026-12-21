@@ -5,11 +5,15 @@ import { originalText, plan, validTiming } from "./src/sync";
 import { parseLrc, type Timing } from "./src/timing";
 import { alternatives, lrclibLrc } from "./sources";
 import { playbackCommand } from "./commands";
-import { createPassport, stampPassport } from "./passport-ledger";
+import { boardingHistory, createPassport, stampPassport } from "./passport-ledger";
 import { passportRequest, passportWire, type PassportRequest } from "./src/passport-state";
 import {
   mergeReadings, readingRequest, type ReadingRequest, type ReadingState,
 } from "./src/reading-state";
+import {
+  lyricPreferenceRequest, mergeLyricPreferences, validLyricChoice,
+  type LyricPreferenceRequest, type LyricPreferences,
+} from "./src/lyric-preferences";
 import { recordingTempo } from "./tempo";
 import { isSeason, songSeason } from "./src/song-season";
 import type { Season } from "./src/daylight";
@@ -117,12 +121,27 @@ type Playback = {
   imageLarge?: string;
   at: number;
 };
+// A player can repeat its last snapshot or advance along the old timeline
+// while Spotify applies a seek. An unrelated position is a native seek.
+function seekEcho(next: Playback, target: Playback, before: Playback[]) {
+  const elapsed = (song: Playback) => Math.max(0, next.at - song.at);
+  const advance = target.playing ? elapsed(target) : 0;
+  const error = Math.abs(next.position - Math.min(target.duration, target.position + advance));
+  if (error <= (target.playing ? 320 : 0)) return false;
+  const margin = Math.min(450, error / 2);
+  return before.some(song =>
+    next.position >= song.position - margin &&
+    next.position <= song.position + (song.playing ? elapsed(song) : advance) + margin,
+  );
+}
 type Result = {
   eraseAfter?: number;
   carriage?: Carriage;
   controls?: boolean;
   trackRevision?: number;
   readingVersion?: number;
+  lyricPreferences?: LyricPreferences;
+  displayPreferences?: LyricPreferences;
   seasonOverride?: Season | null;
   song?: Playback | null;
   connected: boolean;
@@ -153,7 +172,8 @@ export class Player extends DurableObject<Secrets> {
   private readonly trains: ReturnType<typeof trainSession>;
   constructor(ctx: DurableObjectState, env: Secrets) {
     super(ctx, env);
-    this.trains = trainSession(ctx.storage.kv);
+    this.trains = trainSession(ctx.storage.kv, Math.random, () =>
+      boardingHistory(ctx.storage.sql, passportEdition));
     this.epoch = this.kv.get<number>("profile-epoch") ?? 0;
     this.eraseAfter = this.kv.get<number>("erase-after") ?? 0;
     createPassport(ctx.storage.sql, passportEdition);
@@ -288,9 +308,11 @@ export class Player extends DurableObject<Secrets> {
   }
   passport(request: PassportRequest, epoch = this.epoch) {
     this.current(epoch);
-    const { delta, changed } = stampPassport(this.ctx.storage.sql, request, passportEdition);
-    if (changed.length)
+    const { delta, changed, readChanged } = stampPassport(this.ctx.storage.sql, request, passportEdition);
+    if (changed.length) this.trains.stamped(changed);
+    if (changed.length || readChanged) {
       this.notify({ type: "passport", ...passportWire({ ...delta, entries: changed }) });
+    }
     return passportWire(delta);
   }
   // The preference belongs to the recording, independently of lyric edits.
@@ -341,6 +363,48 @@ export class Player extends DurableObject<Secrets> {
     }
     return state;
   }
+  private lyricCache?: { target: string; state: LyricPreferences };
+  private displayCache?: LyricPreferences;
+  private preferencesFor(target: string) {
+    if (target === "display")
+      return this.displayCache ??= this.kv.get<LyricPreferences>("lyric-preferences:display") ??
+        { version: 0 };
+    if (this.lyricCache?.target !== target) {
+      this.lyricCache = {
+        target,
+        state: this.kv.get<LyricPreferences>("lyric-preferences:" + target) ?? { version: 0 },
+      };
+    }
+    return this.lyricCache.state;
+  }
+  // A save includes the choice reset in its transaction. Publish only
+  // after it commits so the cache and other devices see the same revision.
+  private writePreferences(request: LyricPreferenceRequest) {
+    const previous = this.preferencesFor(request.target);
+    const state = mergeLyricPreferences(previous, request);
+    if (state !== previous) this.kv.put("lyric-preferences:" + request.target, state);
+    return state;
+  }
+  private publishPreferences(target: string, state: LyricPreferences) {
+    if (target === "display") this.displayCache = state;
+    else this.lyricCache = { target, state };
+    this.notify({ type: "lyric-preferences", target, state });
+  }
+  lyricPreferences(request: LyricPreferenceRequest, epoch = this.epoch) {
+    this.current(epoch);
+    const { target, edits, imports } = request;
+    const previous = this.preferencesFor(target);
+    // An existing library link predates sync. Preserve it against stale
+    // imports, while allowing a deliberate LRCLIB selection at any time.
+    if (
+      imports?.choice !== undefined && edits?.choice === undefined &&
+      previous.choice === undefined &&
+      this.ctx.storage.sql.exec("SELECT 1 FROM library WHERE target=?", target).toArray().length
+    ) request = { ...request, edits: { ...edits, choice: null } };
+    const state = this.writePreferences(request);
+    if (state !== previous) this.publishPreferences(target, state);
+    return state;
+  }
   trackState(target: string, epoch = this.epoch) {
     this.current(epoch);
     const instrumental = this.kv.get<boolean>("instrumental:" + target);
@@ -348,6 +412,7 @@ export class Player extends DurableObject<Secrets> {
     return {
       trackRevision: this.revision(target),
       seasonOverride: this.seasonFor(target),
+      lyricPreferences: this.preferencesFor(target),
       readings: this.readingsFor(target),
       instrumental,
       saved: instrumental ? null : saved,
@@ -440,9 +505,11 @@ export class Player extends DurableObject<Secrets> {
       originalText(item, item.source) ===
         originalText(previous, previous.source);
     const updated = Date.now();
+    let lyricPreferences: LyricPreferences | undefined;
     const trackRevision = this.ctx.storage.transactionSync(() => {
       if (!keepTiming) this.kv.delete("timing:" + id);
       if (item.target) {
+        lyricPreferences = this.writePreferences({ target: item.target, edits: { choice: null } });
         this.kv.delete("instrumental:" + item.target);
         this.ctx.storage.sql.exec(
           "UPDATE library SET target=NULL WHERE target=? AND id<>?",
@@ -465,6 +532,7 @@ export class Player extends DurableObject<Secrets> {
         this.bump(previous.target);
       return item.target ? this.bump(item.target) : undefined;
     });
+    if (item.target && lyricPreferences) this.publishPreferences(item.target, lyricPreferences);
     if (item.target && previous && !previous.target) {
       const source = this.readingsFor(id);
       if (source.version)
@@ -475,6 +543,7 @@ export class Player extends DurableObject<Secrets> {
       updated,
       timing: keepTiming ? previous?.timing : undefined,
       trackRevision,
+      lyricPreferences,
     };
   }
   remove(id: string, epoch = this.epoch) {
@@ -498,7 +567,12 @@ export class Player extends DurableObject<Secrets> {
   private backoff = 0;
   private generation = 0;
   private commandVersion = 0;
-  private expected?: { song: Playback; action: string; until: number };
+  private expected?: {
+    song: Playback;
+    action: string;
+    until: number;
+    seek?: { before: Playback[]; until: number };
+  };
   private advancingUntil = 0;
   private advancingFrom = "";
   private sampleInterval = 900;
@@ -738,6 +812,8 @@ export class Player extends DurableObject<Secrets> {
     this.eraseAfter = 0;
     this.reset();
     this.pronunciation = undefined;
+    this.lyricCache = undefined;
+    this.displayCache = undefined;
     this.preference = undefined;
     this.advancingFrom = "";
     this.last = 0;
@@ -896,7 +972,13 @@ export class Player extends DurableObject<Secrets> {
                   ),
             playing: action === "play" || (action !== "pause" && prior.playing),
           };
-          this.expected = { song, action, until: at + 1250 };
+          // Keep the pre-seek positions through a queued seek or pause/play.
+          // This never extends the guard when only playback state changes.
+          let seek = this.expected?.seek;
+          if (seek && at >= seek.until) seek = undefined;
+          if (action === "seek")
+            seek = { before: [prior, ...(seek?.before ?? [])].slice(0, 3), until: at + 2200 };
+          this.expected = { song, action, until: at + 1250, seek };
           this.recent = { connected: true, song };
           this.last = at;
         }
@@ -924,9 +1006,16 @@ export class Player extends DurableObject<Secrets> {
     requester?: WebSocket,
   ): Promise<Result & { nextRead?: number }> {
     const received = Date.now();
-    if (this.eraseAfter) return { connected: false, eraseAfter: this.eraseAfter };
+    // The display belongs to the profile, even when Spotify is idle. Read
+    // the cache after any Spotify request so in-flight edits are included.
+    const epoch = this.epoch;
+    const sample = (result: Result & { nextRead?: number }) => {
+      this.current(epoch);
+      return { ...result, displayPreferences: this.preferencesFor("display") };
+    };
+    if (this.eraseAfter) return sample({ connected: false, eraseAfter: this.eraseAfter });
     if (this.backoff > Date.now())
-      return { connected: true, retry: this.backoff - Date.now(), error: true, forbidden: this.recent?.forbidden };
+      return sample({ connected: true, retry: this.backoff - Date.now(), error: true, forbidden: this.recent?.forbidden });
     const gen = this.generation;
     if (received >= this.slowUntil) this.sampleInterval = 900;
     let publish = false,
@@ -936,7 +1025,7 @@ export class Player extends DurableObject<Secrets> {
         ? this.sampleInterval
         : this.advancingUntil > received
           ? 320
-          : this.expected
+          : this.expected && this.last < this.expected.until
             ? 400
             : 850;
     if (!this.recent || Date.now() - this.last >= ttl) {
@@ -944,7 +1033,7 @@ export class Player extends DurableObject<Secrets> {
       const task = (this.pending ??= this.read(gen));
       try {
         const result = await task;
-        if (gen !== this.generation) return { connected: false, eraseAfter: this.eraseAfter || undefined };
+        if (gen !== this.generation) return sample({ connected: false, eraseAfter: this.eraseAfter || undefined });
         if (version !== this.commandVersion) return this.snapshot(requester);
         if (this.pending === task) {
           const before = this.recent?.song;
@@ -953,16 +1042,13 @@ export class Player extends DurableObject<Secrets> {
           if (
             expected &&
             next?.id === expected.song.id &&
-            Date.now() < expected.until &&
-            (expected.action === "seek"
-              ? Math.abs(
-                  next.position -
-                    expected.song.position -
-                    (expected.song.playing ? next.at - expected.song.at : 0),
-                ) > 1300
-              : next.playing !== expected.song.playing)
+            ((expected.seek && received < expected.seek.until &&
+              seekEcho(next, expected.song, expected.seek.before)) ||
+              (expected.action !== "seek" && received < expected.until &&
+                next.playing !== expected.song.playing))
           ) {
-            // Spotify can echo the old position briefly after a successful command.
+            // Judge the sample when requested. A slow GET can finish after
+            // the guard expires and would otherwise rewind every device.
             result.song = expected.song;
           } else this.expected = undefined;
           this.recent = result;
@@ -976,18 +1062,18 @@ export class Player extends DurableObject<Secrets> {
         if (this.pending === task) this.pending = undefined;
       }
     }
-    if (!this.recent) return { connected: true, error: true, retry: 1000 };
+    if (!this.recent) return sample({ connected: true, error: true, retry: 1000 });
     const interval =
       this.advancingUntil > Date.now()
         ? 380
-        : this.expected
+        : this.expected && Date.now() < this.expected.until
           ? 510
           : this.recent.song?.playing
             ? 900
             : this.recent.song
               ? 1250
               : 2500;
-    const data = {
+    const data = sample({
       ...this.recent,
       carriage: this.recent.song
         ? this.trains.forTrack(this.recent.song.id, Date.now())
@@ -1007,13 +1093,16 @@ export class Player extends DurableObject<Secrets> {
       readingVersion: this.recent.song
         ? this.readingsFor(this.recent.song.id).version
         : undefined,
+      lyricPreferences: this.recent.song
+        ? this.preferencesFor(this.recent.song.id)
+        : undefined,
       seasonOverride: this.recent.song
         ? this.seasonFor(this.recent.song.id)
         : undefined,
       controls: !!this.kv.get<Connection>("connection")?.controls,
       serverTime: Date.now(),
       processing: Date.now() - received,
-    };
+    });
     // The first visible device to sample Spotify feeds every other device.
     // No playback polling runs when the last foreground client leaves.
     if (publish && this.ctx.getWebSockets().length > 1) {
@@ -1075,27 +1164,46 @@ export class Player extends DurableObject<Secrets> {
 }
 async function lyrics(req: Request) {
   const body = await req.json<{
+    id?: number;
     q?: string;
     title?: string;
     artist?: string;
     includeInstrumentals?: boolean;
-  }>();
-  const params = new URLSearchParams();
-  if (body.q) params.set("q", String(body.q).slice(0, 180));
-  else {
-    if (!body.title || !body.artist) return new Response(null, { status: 400 });
-    params.set("track_name", String(body.title).slice(0, 180));
-    params.set("artist_name", String(body.artist).slice(0, 180));
+  }>().catch(() => null);
+  if (!body) return new Response(null, { status: 400 });
+  const { id } = body;
+  let path: string;
+  if (id !== undefined) {
+    if (!validLyricChoice(id)) return new Response(null, { status: 400 });
+    path = "get/" + id;
+  } else {
+    const params = new URLSearchParams();
+    if (body.q) params.set("q", String(body.q).slice(0, 180));
+    else {
+      if (!body.title || !body.artist) return new Response(null, { status: 400 });
+      params.set("track_name", String(body.title).slice(0, 180));
+      params.set("artist_name", String(body.artist).slice(0, 180));
+    }
+    path = "search?" + params;
   }
-  const r = await fetch("https://lrclib.net/api/search?" + params, {
+  const r = await fetch("https://lrclib.net/api/" + path, {
     headers: providerHeaders,
     signal: AbortSignal.timeout(4200),
   });
+  if (id !== undefined && r.status === 404) return Response.json([]);
   if (!r.ok)
     return new Response(null, { status: r.status === 429 ? 429 : 502 });
-  const results = await r.json<any[]>();
+  type LrclibRecord = {
+    id: number; trackName: string; artistName: string; albumName: string;
+    duration: number; instrumental: boolean; syncedLyrics: string | null;
+    plainLyrics: string | null; hasWordSync?: boolean; lyricsfile?: unknown;
+  };
+  const results = id === undefined
+    ? await r.json<LrclibRecord[]>()
+    : [await r.json<LrclibRecord>()];
   return Response.json(
     results
+      .filter((x) => id === undefined || x?.id === id)
       .filter((x) =>
         x.instrumental === true
           ? body.includeInstrumentals === true
@@ -1286,6 +1394,11 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     if (!readingRequest(data)) return new Response(null, { status: 400 });
     const state = await player.readings(data, epoch);
     return state ? Response.json(state) : new Response(null, { status: 413 });
+  }
+  if (path === "/api/lyric-preferences" && post) {
+    const data = await req.json<unknown>().catch(() => null);
+    if (!lyricPreferenceRequest(data)) return new Response(null, { status: 400 });
+    return Response.json(await player.lyricPreferences(data, epoch));
   }
   if (path === "/api/season" && post) {
     const body = await req

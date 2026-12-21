@@ -1,3 +1,4 @@
+import type { WordClock } from "../word-clock";
 import type { Line } from "../timing";
 import type { Effect, Ink } from "./art/index.js";
 import { anchor } from "./anchor";
@@ -56,6 +57,7 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
   const seed = Math.floor(Math.random() * 1_000_000);
   let song: readonly Line[] | undefined, pass = 0;
   let plan: ReturnType<typeof sequence> | undefined;
+  let plannedClock: WordClock | undefined;
   let verse: Element | undefined, cues: IllustratedCue[] = [], cue: IllustratedCue | undefined;
   let miniature: Scene | undefined;
   let target: Anchor | undefined;
@@ -77,6 +79,7 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
     cues = [];
     song = undefined;
     plan = undefined;
+    plannedClock = undefined;
   }
   function setMode(value: EffectMode) {
     if (value === mode) return;
@@ -127,15 +130,17 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
     reduced: boolean,
     play = 0,
     title = "",
+    clock?: WordClock,
   ) {
     if (!row || !rows[index]) {
       if (verse) { clear(); verse = undefined; }
       return;
     }
-    if (song !== rows || pass !== play) {
+    if (song !== rows || pass !== play || plannedClock !== clock) {
+      plannedClock = clock;
       song = rows;
       pass = play;
-      plan = sequence(rows, duration, seed + play, mode, title);
+      plan = sequence(rows, duration, seed + play, mode, title, clock);
       verse = undefined;
     }
     if (row !== verse) {

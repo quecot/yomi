@@ -2,7 +2,7 @@
 export const privacy = {
   label: "Política de privacidad",
   title: "Tu privacidad",
-  lead: "Cada perfil tiene su propio Spotify, biblioteca y pasaporte. Quien aloja Yomi administra los datos de ambos perfiles en su cuenta de Cloudflare.",
+  lead: "Cada perfil tiene su propia conexión con Spotify, su biblioteca y sus pasaportes. Quien aloja Yomi administra los datos de ambos perfiles en su cuenta de Cloudflare.",
   sections: [
     [
       "Qué recibe Yomi de Spotify",
@@ -11,7 +11,7 @@ export const privacy = {
     ],
     [
       "Qué se guarda y para qué",
-      "Yomi sincroniza tus letras, tiempos, correcciones, ajustes por canción y los trenes de hasta 128 canciones recientes. El pasaporte recuerda la fecha y la canción de cada primer encuentro. Se conservan hasta que los borres o desconectes Spotify.",
+      "Yomi sincroniza tus letras, tiempos, correcciones y ajustes por canción. También guarda tus preferencias de lectura y efectos y los trenes de hasta 128 canciones recientes. Los pasaportes guardan la fecha y la canción de cada primer encuentro y qué diseños te quedan por ver. Se conservan hasta que los borres o desconectes Spotify.",
     ],
     [
       "Dónde se buscan las letras",

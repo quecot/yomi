@@ -1,20 +1,32 @@
 import { test, expect } from "bun:test";
-import { Window, type HTMLElement } from "happy-dom";
-import { passportRequest, type Encounter } from "./src/passport-state";
+import { Window, type HTMLElement, type HTMLInputElement } from "happy-dom";
+import { passportRequest, type Encounter, type PassportDelta } from "./src/passport-state";
 import { languages } from "./src/language";
 import { passportEdition } from "./generated/site";
 import { translations } from "./src/locales/catalog";
 import { parseLrc } from "./src/timing";
+import { stamp } from "./src/sync";
 import { mergeReadings, readingRequest, type ReadingState } from "./src/reading-state";
+import {
+  lyricPreferenceRequest, mergeLyricPreferences, validLyricChoice,
+  type LyricPreferenceRequest, type LyricPreferences,
+} from "./src/lyric-preferences";
 const html = await Bun.file("dist/index.html").text(),
-  js = await Bun.file("dist/app.js").text();
+  // Resolve the player's optional, root-relative module against the same build.
+  js = (await Bun.file("dist/app.js").text()).replace(
+    /import\("(\/word-effects-[a-z0-9]+\.js)"\)/,
+    (_, path) => `import(${JSON.stringify(new URL("./dist" + path, import.meta.url).href)})`,
+  );
 function libraryServer(initial?: object) {
   return {
     saved: (initial || null) as any,
     flags: new Map<string, boolean>(),
     seasons: new Map<string, string>(),
     readings: new Map<string, ReadingState>(),
-    passport: { version: 0, entries: [] as Encounter[] },
+    lyricPreferences: new Map<string, LyricPreferences>(),
+    preferenceRequests: [] as LyricPreferenceRequest[],
+    preferencePackets: new Set<(event: object) => void>(),
+    passport: { version: 0, entries: [] } as PassportDelta,
     pendingPassport: undefined as Promise<void> | undefined,
     pendingLibrary: undefined as Promise<void> | undefined,
     pendingReading: undefined as Promise<void> | undefined,
@@ -33,7 +45,7 @@ function libraryServer(initial?: object) {
 async function fixture(
   song?: object | null,
   initial?: object,
-  lookup?: () => Promise<object[]>,
+  lookup?: (query: { id?: number; q?: string; title?: string }) => Promise<object[]>,
   readText?: () => Promise<string>,
   align?: (body: any) => Promise<object>,
   server = libraryServer(initial),
@@ -41,7 +53,9 @@ async function fixture(
   options: {
     languages?: string[]; language?: string; view?: string; motion?: boolean; date?: number;
     guest?: boolean; forbidden?: boolean; storage?: Record<string, string>;
-    eraseAfter?: number; epoch?: number;
+    eraseAfter?: number; epoch?: number; standalone?: boolean;
+    clock?: ReturnType<typeof deviceClock>;
+    frames?: ReturnType<typeof playbackFrames>;
   } = {},
 ) {
   const win = new Window({
@@ -64,10 +78,14 @@ async function fixture(
       win.localStorage.setItem("readings:" + key, value);
   }
   const desktop = Object.assign(new win.EventTarget(), { matches: false, media: "" });
+  const landscape = Object.assign(new win.EventTarget(), { matches: false, media: "" });
+  const viewport = Object.assign(new win.EventTarget(), { height: 393, scale: 1, offsetTop: 0 });
+  Object.defineProperty(win, "visualViewport", { value: viewport });
   const calendar = options.date === undefined ? Date : new Proxy(Date, {
     construct: (target, args) => Reflect.construct(target, args.length ? args : [options.date]),
   });
   const navigator = {
+    standalone: options.standalone,
     languages: options.languages ?? [],
     clipboard: readText ? { readText } : undefined,
     wakeLock: undefined as
@@ -90,6 +108,22 @@ async function fixture(
     trackVersions.set(id, version(id) + 1);
     return version(id);
   };
+  const preferences = (target: string) => server.lyricPreferences.get(target) ?? { version: 0 };
+  const applyPreferences = (request: LyricPreferenceRequest, saved = false) => {
+    const { target } = request;
+    const previous = preferences(target);
+    const protectSaved = server.saved?.target === target && previous.choice === undefined &&
+      request.imports?.choice !== undefined && request.edits?.choice === undefined;
+    const state = mergeLyricPreferences(previous, protectSaved
+      ? { ...request, edits: { ...request.edits, choice: null } }
+      : request);
+    if (saved || state.version !== previous.version) {
+      server.lyricPreferences.set(target, state);
+      for (const receive of server.preferencePackets)
+        receive({ type: "lyric-preferences", target, state });
+    }
+    return state;
+  };
   let searches = 0;
   let alternatives = 0;
   win.fetch = (async (url: string, opts: any) => {
@@ -107,6 +141,8 @@ async function fixture(
         song,
         serverTime: 1000,
         trackRevision: song ? version((song as { id: string }).id) : undefined,
+        lyricPreferences: song ? preferences((song as { id: string }).id) : undefined,
+        displayPreferences: preferences("display"),
         readingVersion: song ? server.readings.get((song as { id: string }).id)?.version : undefined,
         seasonOverride: song ? server.seasons.get((song as { id: string }).id) ?? null : undefined,
       };
@@ -114,6 +150,13 @@ async function fixture(
       if (!passportRequest(body)) return new Response(null, { status: 400 });
       if (server.pendingPassport) await server.pendingPassport;
       if ((body.edition ?? 0) !== passportEdition) return new Response(null, { status: 409 });
+      if (body.read && server.passport.unread) {
+        const unread = server.passport.unread.filter(key => !body.read!.includes(key));
+        if (unread.length !== server.passport.unread.length) {
+          server.passport.unread = unread;
+          server.passport.version++;
+        }
+      }
       result = { ...server.passport, edition: passportEdition };
     }
     if (url === "/api/readings") {
@@ -128,6 +171,12 @@ async function fixture(
       }
       if (server.pendingReading) await server.pendingReading;
     }
+    if (url === "/api/lyric-preferences") {
+      if (opts.method !== "POST" || !lyricPreferenceRequest(body))
+        return new Response(null, { status: 400 });
+      server.preferenceRequests.push(body);
+      result = applyPreferences(body);
+    }
     if (url === "/api/season") {
       if (server.failSeason) return new Response(null, { status: 500 });
       if (body.season === null) server.seasons.delete(body.target);
@@ -140,7 +189,11 @@ async function fixture(
     }
     if (url === "/api/lyrics" && lookup) {
       searches++;
-      result = await lookup();
+      if ("id" in body && !validLyricChoice(body.id))
+        return new Response(null, { status: 400 });
+      result = await lookup(body);
+      if ("id" in body)
+        result = result.filter((item: any) => item.id === body.id).slice(0, 1);
       if (!body.includeInstrumentals)
         result = result.filter((item: any) => !item.instrumental);
     }
@@ -165,6 +218,9 @@ async function fixture(
       result = {
         id: "1",
         trackRevision: body.target ? bump(body.target) : undefined,
+        lyricPreferences: body.target
+          ? applyPreferences({ target: body.target, edits: { choice: null } }, true)
+          : undefined,
       };
     }
     const { saved } = server;
@@ -186,6 +242,7 @@ async function fixture(
       result = body.withStatus
         ? {
             trackRevision: version(body.target),
+            lyricPreferences: preferences(body.target),
             readings: server.readings.get(body.target),
             instrumental,
             saved: instrumental || saved?.target !== body.target ? null : saved,
@@ -208,6 +265,9 @@ async function fixture(
     "WebSocket",
     "Worker",
     "Date",
+    "setTimeout",
+    "clearTimeout",
+    "performance",
     js,
   )(
     win,
@@ -215,14 +275,21 @@ async function fixture(
     win.localStorage,
     win.location,
     navigator,
-    (query: string) => query.includes("pointer: fine")
-      ? Object.assign(desktop, { media: query }) : { matches: !options.motion },
-    () => 0,
+    (query: string) => {
+      if (query.includes("pointer: fine")) return Object.assign(desktop, { media: query });
+      if (query.includes("orientation: landscape")) return Object.assign(landscape, { media: query });
+      if (query === "(pointer: coarse)") return { matches: !desktop.matches };
+      return { matches: !options.motion };
+    },
+    options.frames?.request ?? (() => 0),
     win.fetch,
     win.history,
     server.socket,
     readingOptions?.Worker ?? globalThis.Worker,
     calendar,
+    options.clock?.setTimeout ?? setTimeout,
+    options.clock?.clearTimeout ?? clearTimeout,
+    options.frames ?? performance,
   );
   await Bun.sleep(40);
   return {
@@ -233,6 +300,12 @@ async function fixture(
     controls,
     requests,
     layoutQuery: desktop.media,
+    phoneQuery: landscape.media,
+    viewport,
+    setLandscape(active: boolean) {
+      landscape.matches = active;
+      landscape.dispatchEvent(new win.Event("change"));
+    },
     setDesktop(wide: boolean) {
       desktop.matches = wide;
       desktop.dispatchEvent(new win.Event("change"));
@@ -299,6 +372,8 @@ test("erasing a profile needs confirmation and an old device cannot restore its 
       [prefix + "yomi:history:1:offset:" + id]: "500",
       [prefix + "yomi:history:2:offset:" + id]: "700",
       [prefix + "katakana"]: "on",
+      [prefix + "yomi:history:1:lyric-prefs:display"]: "old",
+      [other + "lyric-prefs:display"]: "keep",
       [other + "readings:" + id]: "keep",
       [other + "yomi:passport:1:pending:cat:0"]: "keep",
     };
@@ -310,10 +385,15 @@ test("erasing a profile needs confirmation and an old device cannot restore its 
       expect(win.localStorage.getItem(prefix + "readings:" + id)).toBeNull();
       expect(win.localStorage.getItem(prefix + "yomi:passport:1:pending:cat:0")).toBeNull();
       expect(win.localStorage.getItem(prefix + "yomi:history:1:offset:" + id)).toBeNull();
-      expect(win.localStorage.getItem(prefix + "yomi:history:2:offset:" + id)).toBe("700");
+      expect(win.localStorage.getItem(prefix + "yomi:history:2:offset:" + id)).toBeNull();
+      expect(win.localStorage.getItem(prefix + "yomi:history:2:lyric-prefs:" + id)).toBeTruthy();
+      expect(server.lyricPreferences.get(id)?.offset).toBe(700);
+      expect(win.localStorage.getItem(prefix + "yomi:history:1:lyric-prefs:display")).toBeNull();
+      expect(win.localStorage.getItem(other + "lyric-prefs:display")).toBe("keep");
       expect(win.localStorage.getItem(other + "readings:" + id)).toBe("keep");
       expect(win.localStorage.getItem(other + "yomi:passport:1:pending:cat:0")).toBe("keep");
-      expect(win.localStorage.getItem(prefix + "katakana")).toBe("on");
+      expect(win.localStorage.getItem(prefix + "katakana")).toBeNull();
+      expect(server.lyricPreferences.get("display")?.katakana).toBeUndefined();
       expect(requests.filter(p => p.startsWith("/api/")).every(p => p.includes("epoch=2"))).toBe(true);
       get("settings").click();
       const button = get("disconnect").querySelector("button")!;
@@ -378,7 +458,9 @@ test("guest signs in directly and never uploads the owner's pending edits", asyn
     expect(doc.querySelector('form[action="/logout?view=guest"]')).toBeTruthy();
     expect(get("disconnect").getAttribute("action")).toBe("/api/disconnect?view=guest");
     get("ruby").click();
-    expect(win.localStorage.getItem("yomi:guest:furigana")).toBe("off");
+    await Bun.sleep(0);
+    expect(win.localStorage.getItem("yomi:guest:lyric-prefs:display")).toBeTruthy();
+    expect(server.lyricPreferences.get("display")?.furigana).toBe(false);
     expect(win.localStorage.getItem("furigana")).toBe("on");
   } finally { await win.close(); }
 });
@@ -554,6 +636,9 @@ test("the passport updates live, hides unknown outfits and keeps the library nav
     expect(seats[0].getAttribute("aria-describedby")).toBe(note.id);
     expect(get("passenger-grid").querySelectorAll("button[data-today]")).toHaveLength(5);
     expect(get("passport-empty").hidden).toBeFalse();
+    expect(note.nextElementSibling).toBe(get("passport-empty"));
+    expect(get("passport-empty").querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(get("passport-empty").querySelector("span")?.textContent).toContain("tren a la vista");
     expect(get("passenger-number").textContent).toBe("0 de 30");
     expect(seats[0].getAttribute("aria-label")).not.toContain("Kappa");
     seats[0].click();
@@ -617,6 +702,110 @@ test("the passport updates live, hides unknown outfits and keeps the library nav
     get("close").click();
   } finally {
     await win.happyDOM.close();
+  }
+});
+test("Pasaportes retains every unseen design across reopen and prioritizes the matching portrait in either order", async () => {
+  const base: Encounter = {
+    id: "kappa", look: 0, at: Date.UTC(2026, 11, 19), zone: 0, title: "Snow",
+    artist: "Test", side: "right", season: "winter", track: "p".repeat(22),
+  };
+  for (const latest of [0, 3]) {
+    const server = libraryServer();
+    const earlier = 3 - latest;
+    server.passport = {
+      version: 1, unread: ["kappa:0", "kappa:3", "cat:0"],
+      entries: [{ ...base, look: earlier }, { ...base, look: latest, at: base.at + 80000 },
+        { ...base, id: "cat", side: "left" }],
+    };
+    const device = () => fixture(null, undefined, undefined, undefined, undefined, server,
+      undefined, { date: +new Date(2026, 11, 20, 12) });
+    const phone = await device();
+    try {
+      const { get } = phone;
+      expect(get("ride-unread").textContent).toBe("3 diseños por ver");
+      expect(get("ride-peeks").hidden).toBeTrue();
+      get("library").click();
+      await Bun.sleep(8);
+      expect(get("passport-summary").textContent).toBe("3 diseños por ver");
+      get("open-passport").click();
+      await Bun.sleep(10);
+      expect(get("sheet-title").textContent).toBe("Pasaportes");
+      const grid = get("passenger-grid");
+      const kappa = grid.children[0];
+      expect(grid.querySelectorAll("[data-new-ride]")).toHaveLength(2);
+      expect(kappa.getAttribute("data-new-ride")).toBe("2");
+      expect(kappa.getAttribute("data-picture")).toBe("kappa:" + latest + "+");
+      expect(kappa.hasAttribute("data-today")).toBeTrue();
+      expect(server.passport.unread).toHaveLength(3);
+      kappa.click();
+      await Bun.sleep(6);
+      expect(get("designs").children[latest].getAttribute("aria-pressed")).toBe("true");
+      expect(get("designs").children[earlier].hasAttribute("data-new-ride")).toBeTrue();
+      expect(server.passport.unread).toHaveLength(2);
+      get("up").click();
+      await Bun.sleep(8);
+      expect(kappa.getAttribute("data-picture")).toBe("kappa:" + earlier + "+");
+      expect(kappa.getAttribute("data-new-ride")).toBe("");
+    } finally { await phone.win.happyDOM.close(); }
+    const reopened = await device();
+    try {
+      const { get } = reopened;
+      expect(get("ride-unread").textContent).toBe("2 diseños por ver");
+      get("library").click();
+      get("open-passport").click();
+      await Bun.sleep(10);
+      const grid = get("passenger-grid");
+      grid.children[0].click();
+      expect(get("designs").children[earlier].getAttribute("aria-pressed")).toBe("true");
+      get("up").click();
+      await Bun.sleep(8);
+      expect(grid.children[0].hasAttribute("data-new-ride")).toBeFalse();
+      expect(get("ride-unread").textContent).toBe("1 diseño por ver");
+      expect(get("library").getAttribute("aria-describedby")).toBe("ride-unread");
+      grid.querySelector<HTMLElement>("button[data-new-ride]")!.click();
+      await Bun.sleep(6);
+      expect(server.passport.unread).toEqual([]);
+      expect(get("library").hasAttribute("aria-describedby")).toBeFalse();
+      expect(get("open-passport").hasAttribute("data-new-ride")).toBeFalse();
+      expect(get("tools-toggle").closest("header")!.hasAttribute("data-new-ride")).toBeFalse();
+    } finally { await reopened.win.happyDOM.close(); }
+  }
+});
+test("closing the last unread ticket restores the song on phones and preserves both wide toolbars", async () => {
+  for (const layout of ["phone", "landscape", "desktop"]) {
+    const server = libraryServer();
+    server.passport = {
+      version: 1, unread: ["cat:0"],
+      entries: [{
+        id: "cat", look: 0, at: Date.UTC(2026, 3, 9), zone: 0, title: "Spring Express",
+        artist: "Haru & Sora", side: "right", season: "spring", track: "p".repeat(22),
+      }],
+    };
+    const device = await fixture(song, saved, undefined, undefined, undefined, server);
+    const { get, win, doc } = device;
+    try {
+      const phone = layout === "phone";
+      if (phone) get("tools-toggle").click();
+      if (layout === "landscape") device.setLandscape(true);
+      if (layout === "desktop") device.setDesktop(true);
+      for (const inspect of [false, true]) {
+        get("library").focus();
+        get("library").click();
+        get("open-passport").click();
+        await Bun.sleep(8);
+        const pending = get("passenger-grid").querySelector<HTMLElement>("button[data-new-ride]")!;
+        if (inspect) pending.click();
+        expect(get("tools").hidden).toBeFalse();
+        get("close").click();
+        await Bun.sleep(8);
+        const folded = phone && inspect;
+        expect(get("tools").hidden).toBe(folded);
+        expect(get("tools-toggle").getAttribute("aria-expanded")).toBe(String(!folded));
+        if (folded) expect(doc.activeElement).toBe(get("tools-toggle"));
+      }
+      expect(get("title").textContent).toBe(song.title);
+      expect(server.passport.unread).toEqual([]);
+    } finally { await win.happyDOM.close(); }
   }
 });
 test("Spotify setup inside the private reader, local paste, save, reopen", async () => {
@@ -836,6 +1025,71 @@ const saved = {
 };
 const ref = [{ ...song, synced: "[00:05]One\n[00:20]Two\n[00:31]Three" }];
 const instrumental = { ...song, id: "instrumental", instrumental: true };
+test("Space frees player focus and toggles playback once without seeking or scrolling", async () => {
+  const device = await fixture({ ...song, position: 7000, playing: true }, {
+    ...saved, source: "Personal", plain: "",
+  });
+  const { win, doc, get, controls } = device;
+  try {
+    device.setDesktop(true);
+    const scroller = get("scroll");
+    const verse = get("lines").children[1];
+    const range = get("progress").querySelector("input")!;
+    const press = (repeat = false) => doc.activeElement!.dispatchEvent(
+      new win.KeyboardEvent("keydown", { key: " ", code: "Space", repeat, bubbles: true, cancelable: true }),
+    );
+    scroller.dispatchEvent(new win.Event("wheel"));
+    scroller.scrollTop = 64;
+    for (const target of [scroller, verse, range, get("skip"), get("play"), doc.body]) {
+      target.focus();
+      const before = controls.length;
+      expect(press()).toBeFalse();
+      expect(doc.activeElement).toBe(doc.body);
+      expect(press(true)).toBeFalse();
+      await Bun.sleep(5);
+      expect(controls).toHaveLength(before + 1);
+      expect(controls.at(-1)).toEqual({ id: song.id, action: before % 2 ? "play" : "pause" });
+      expect(scroller.scrollTop).toBe(64);
+      expect(get("follow").hidden).toBeFalse();
+    }
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test("Space keeps the train-only view and leaves shortcuts, composition, and dialogs alone", async () => {
+  const device = await fixture(song, { ...saved, source: "Personal", plain: "" },
+    undefined, undefined, undefined, undefined, undefined, { view: "scenery" });
+  const { get, win, doc, controls } = device;
+  try {
+    const scroller = get("scroll");
+    const press = (options = {}) => doc.activeElement!.dispatchEvent(
+      new win.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true, ...options }),
+    );
+    scroller.focus();
+    for (const modifier of ["metaKey", "altKey", "ctrlKey", "shiftKey", "isComposing"])
+      expect(press({ [modifier]: true })).toBeTrue();
+    expect(doc.activeElement).toBe(scroller);
+    expect(controls).toHaveLength(0);
+    expect(press()).toBeFalse();
+    expect(get("lines").inert).toBeTrue();
+    expect(doc.activeElement).toBe(doc.body);
+    expect(controls).toEqual([{ id: song.id, action: "play" }]);
+    scroller.focus();
+    expect(press({ key: "Enter" })).toBeFalse();
+    expect(get("lines").inert).toBeFalse();
+    get("magnify").click();
+    for (const target of [get("q"), get("close")]) {
+      target.focus();
+      expect(press()).toBeTrue();
+      expect(doc.activeElement).toBe(target);
+    }
+    expect(controls).toHaveLength(1);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
+
 function openDevice(
   server: ReturnType<typeof libraryServer>,
   current?: object,
@@ -847,6 +1101,304 @@ async function resume({ doc, win }: Awaited<ReturnType<typeof fixture>>) {
   await Bun.sleep(30);
 }
 
+// Advance only the app's timers, leaving the test runner and other devices alone.
+function deviceClock() {
+  let now = 0, next = 0;
+  const jobs = new Map<number, { at: number; run: () => void }>();
+  return {
+    setTimeout(run: () => void, after = 0) {
+      jobs.set(++next, { at: now + after, run });
+      return next;
+    },
+    clearTimeout(id: number) { jobs.delete(id); },
+    async advance(ms: number) {
+      now += ms;
+      for (const [id, job] of jobs) {
+        if (job.at > now) continue;
+        jobs.delete(id);
+        job.run();
+      }
+      await Bun.sleep(0);
+    },
+  };
+}
+
+function preferenceServer(initial?: object) {
+  const server = libraryServer(initial);
+  server.socket = class {
+    readyState = 0;
+    onmessage?: (message: { data: string }) => void;
+    emit = (packet: object) => this.onmessage?.({ data: JSON.stringify(packet) });
+    constructor() { server.preferencePackets.add(this.emit); }
+    close() { server.preferencePackets.delete(this.emit); }
+  };
+  return server;
+}
+
+test("two sessions share furigana, katakana, word effects and frequency without changing the song", async () => {
+  const server = preferenceServer({
+    ...saved, plain: "", source: "Personal",
+    synced: "[00:03]Hola, corazón\n[00:14]Yo quiero volver a casa",
+  });
+  server.lyricPreferences.set("display", { version: 2, mode: "all" });
+  const [a, b] = await Promise.all([openDevice(server, song), openDevice(server, song)]);
+  const frequency = (device: typeof a, mode: string) =>
+    device.get("word-effect-modes").querySelector<HTMLInputElement>(`input[value="${mode}"]`)!;
+  try {
+    // happy-dom has no canvas renderer. Only the first context check runs on a paused song.
+    for (const { doc } of [a, b]) {
+      const create = doc.createElement.bind(doc);
+      doc.createElement = ((tag: string) => {
+        const node = create(tag);
+        if (tag === "canvas") Object.defineProperty(node, "getContext", { value: () => ({}) });
+        return node;
+      }) as typeof doc.createElement;
+    }
+    expect(server.preferenceRequests).toHaveLength(0);
+    expect(frequency(b, "all").checked).toBe(true);
+    const first = b.get("lines").firstChild;
+    a.get("ruby").click();
+    a.get("settings").click();
+    a.get("katakana").click();
+    await Bun.sleep(10);
+    expect(b.get("ruby").getAttribute("aria-pressed")).toBe("false");
+    expect(b.get("lines").classList.contains("no-ruby")).toBe(true);
+    expect(b.get("lines").querySelector("ruby.phonetic rt")).toBeTruthy();
+    expect(b.get("lines").firstChild).toBe(first);
+
+    b.get("settings").click();
+    b.get("word-effects").click();
+    await Bun.sleep(20);
+    expect(a.get("word-effect-modes").hidden).toBe(false);
+    expect(frequency(a, "all").checked).toBe(true);
+    frequency(b, "some").click();
+    await Bun.sleep(10);
+    expect(frequency(a, "some").checked).toBe(true);
+    expect(a.get("word-effects-note").textContent).toContain("100");
+    expect(server.lyricPreferences.get("display")).toMatchObject({
+      furigana: false, katakana: true, effects: true, mode: "some",
+    });
+    a.get("word-effects").click();
+    await Bun.sleep(10);
+    expect(b.get("word-effect-modes").hidden).toBe(true);
+    expect(frequency(b, "some").checked).toBe(true);
+    expect(server.lyricPreferences.get("display")?.effects).toBe(false);
+    expect(server.lyricPreferences.has(song.id)).toBe(false);
+    expect(server.stateReads).toBe(2);
+    expect([...a.controls, ...b.controls]).toHaveLength(0);
+  } finally {
+    await Promise.all([a.win.happyDOM.close(), b.win.happyDOM.close()]);
+  }
+});
+
+test("a library text without kanji receives live katakana without polling playback", async () => {
+  const server = preferenceServer({
+    ...saved, target: "", source: "Personal", synced: "",
+    plain: "Hola, corazón\nYo quiero volver a casa",
+  });
+  const [a, b] = await Promise.all([openDevice(server), openDevice(server)]);
+  try {
+    b.get("library").click();
+    await Bun.sleep(20);
+    b.get("items").querySelector("button")!.click();
+    await Bun.sleep(20);
+    b.get("read").click();
+    await Bun.sleep(20);
+    const requests = b.requests.length;
+    expect(b.get("lines").textContent).toContain("corazón");
+    expect(b.get("lines").querySelector("ruby.phonetic rt")).toBeNull();
+    a.get("settings").click();
+    a.get("katakana").click();
+    await Bun.sleep(20);
+    expect(b.get("lines").querySelector("ruby.phonetic rt")).toBeTruthy();
+    a.get("katakana").click();
+    await Bun.sleep(20);
+    expect(b.get("lines").querySelector("ruby.phonetic rt")).toBeNull();
+    expect(b.requests.slice(requests)).not.toContain("/api/now");
+    expect(b.requests).not.toContain("/api/readings");
+  } finally {
+    await Promise.all([a.win.happyDOM.close(), b.win.happyDOM.close()]);
+  }
+});
+
+test("lyric offsets move the verse on two devices, batch taps and flush when hidden", async () => {
+  const server = preferenceServer({ ...saved, plain: "", source: "Personal" });
+  const clock = deviceClock();
+  const [a, b] = await Promise.all([0, 1].map(() =>
+    fixture(song, undefined, undefined, undefined, undefined, server, undefined, { clock })));
+  const edits = () => server.preferenceRequests.filter(r => r.target === song.id && r.edits);
+  const preview = (device: typeof a, at: number) => {
+    const point = touchProgress(device);
+    point("pointerdown", at);
+    const text = device.get("lines").querySelector(".active")?.textContent;
+    point("pointercancel", at);
+    return text;
+  };
+  try {
+    const first = b.get("lines").firstChild;
+    expect(preview(b, 13.8)).toBe("One!");
+    a.get("settings").click();
+    a.get("plus").click();
+    await clock.advance(200);
+    a.get("plus").click();
+    a.get("plus").click();
+    expect(a.get("offset").innerText).toBe("+0,3 s");
+    await clock.advance(240);
+    expect(edits()).toHaveLength(0);
+    await clock.advance(110);
+    expect(edits()).toEqual([{ target: song.id, edits: { offset: 300 } }]);
+    expect(b.get("offset").innerText).toBe("+0,3 s");
+    expect(preview(b, 13.8)).toBe("Two");
+    expect(b.get("lines").firstChild).toBe(first);
+    a.get("close").click();
+
+    b.get("settings").click();
+    for (let i = 0; i < 6; i++) b.get("minus").click();
+    expect(edits()).toHaveLength(1);
+    Object.defineProperty(b.doc, "hidden", { value: true, configurable: true });
+    await resume(b);
+    expect(edits().at(-1)).toEqual({ target: song.id, edits: { offset: -300 } });
+    expect(preview(a, 14.2)).toBe("One!");
+
+    // B missed the reset over the socket. Its next snapshot has the same track revision.
+    a.get("settings").click();
+    a.get("offset").click();
+    await clock.advance(350);
+    expect(server.lyricPreferences.get(song.id)?.offset).toBe(0);
+    expect(edits()).toHaveLength(3);
+    expect(b.get("offset").innerText).toBe("-0,3 s");
+    Object.defineProperty(b.doc, "hidden", { value: false, configurable: true });
+    await resume(b);
+    b.get("close").click();
+    expect(b.get("offset").innerText).toBe("0,0 s");
+    expect(preview(b, 14.2)).toBe("Two");
+    expect(b.get("lines").firstChild).toBe(first);
+    expect([...a.controls, ...b.controls]).toHaveLength(0);
+  } finally {
+    await Promise.all([a.win.happyDOM.close(), b.win.happyDOM.close()]);
+  }
+});
+
+const standardTake = { ...song, id: 21, synced: "[00:03]Standard take\n[00:14]Second" };
+const concertTake = { ...song, id: 42, title: "Dawn (Live)", synced: "[00:04]Concert take\n[00:15]Second" };
+
+test("a lyric choice outside suggestions travels by ID and a later save supersedes it on replay", async () => {
+  const server = preferenceServer();
+  server.lyricPreferences.set(song.id, { version: 1, offset: 400 });
+  const requested: number[] = [];
+  const [a, b] = await Promise.all([
+    fixture(song, undefined, async ({ q, id }) =>
+      q === "Concert" || id === concertTake.id ? [concertTake] : [standardTake],
+      undefined, undefined, server),
+    fixture(song, undefined, async ({ id }) => {
+      if (id === undefined) return [standardTake];
+      requested.push(id);
+      return [concertTake];
+    }, undefined, undefined, server),
+  ]);
+  const replay = async (device: typeof a) => {
+    device.setSong({ ...song, id: "d".repeat(22) });
+    await resume(device);
+    expect(device.get("offset").innerText).toBe("0,0 s");
+    expect(device.get("lines").textContent).toContain("Standard take");
+    device.setSong(song);
+    await resume(device);
+    expect(device.get("offset").innerText).toBe("+0,4 s");
+  };
+  try {
+    expect(b.get("lines").textContent).toContain("Standard take");
+    a.get("magnify").click();
+    (a.get("q") as any).value = "Concert";
+    a.get("find").dispatchEvent(new a.win.Event("submit", { cancelable: true }));
+    await Bun.sleep(10);
+    a.get("matches").querySelector("button")!.click();
+    await Bun.sleep(20);
+    expect(requested).toEqual([concertTake.id]);
+    expect(a.get("lines").textContent).toContain("Concert take");
+    expect(b.get("lines").textContent).toContain("Concert take");
+    const chosen = server.lyricPreferences.get(song.id);
+    expect(chosen).toEqual({ version: 2, offset: 400, choice: concertTake.id });
+    await replay(b);
+    expect(b.get("lines").textContent).toContain("Concert take");
+
+    a.get("magnify").click();
+    a.get("paste").click();
+    await Bun.sleep(10);
+    (a.get("body") as any).value = "[00:03]Personal take\n[00:14]Second";
+    a.get("submit").click();
+    await Bun.sleep(25);
+    expect(server.lyricPreferences.get(song.id)).toEqual({ version: 3, offset: 400, choice: null });
+    await resume(b);
+    expect(b.get("lines").textContent).toContain("Personal take");
+    // A delayed event for the discarded version must not displace the new library entry.
+    for (const receive of server.preferencePackets)
+      receive({ type: "lyric-preferences", target: song.id, state: chosen });
+    await Bun.sleep(10);
+    expect(b.get("lines").textContent).toContain("Personal take");
+    await replay(b);
+    for (const device of [a, b]) {
+      expect(device.get("lines").textContent).toContain("Personal take");
+      expect(device.get("bookmark").getAttribute("aria-pressed")).toBe("true");
+      expect(device.get("offset").innerText).toBe("+0,4 s");
+    }
+    expect(server.saved?.synced).toContain("Personal take");
+  } finally {
+    await Promise.all([a.win.happyDOM.close(), b.win.happyDOM.close()]);
+  }
+});
+
+test("legacy lyric preferences import once without reviving a reset or replacing saved lyrics", async () => {
+  const server = preferenceServer({ ...saved, source: "Personal", plain: "" });
+  const reset = "d".repeat(22), other = "e".repeat(22);
+  server.lyricPreferences.set(reset, { version: 3, offset: 0, choice: null });
+  const storage = {
+    ["version:" + song.id]: "42", ["offset:" + song.id]: "300",
+    ["version:" + reset]: "42", ["offset:" + reset]: "-400",
+    ["version:" + other]: "42", ["offset:" + other]: "-500",
+  };
+  const device = await fixture(song, undefined,
+    async ({ id }) => id ? [concertTake] : [standardTake],
+    undefined, undefined, server, undefined, { storage });
+  try {
+    expect(device.get("lines").textContent).toContain("One!");
+    expect(device.get("bookmark").getAttribute("aria-pressed")).toBe("true");
+    expect(device.get("offset").innerText).toBe("+0,3 s");
+    expect(server.lyricPreferences.get(other)).toEqual({ version: 1, offset: -500, choice: 42 });
+    device.setSong({ ...song, id: reset });
+    await resume(device);
+    expect(device.get("lines").textContent).toContain("Standard take");
+    expect(device.get("offset").innerText).toBe("0,0 s");
+    expect(server.lyricPreferences.get(reset)).toEqual({ version: 3, offset: 0, choice: null });
+    device.setSong({ ...song, id: other });
+    await resume(device);
+    expect(device.get("lines").textContent).toContain("Concert take");
+    expect(device.get("offset").innerText).toBe("-0,5 s");
+    expect(server.preferenceRequests.filter(r => r.target === other)).toHaveLength(1);
+  } finally {
+    await device.win.happyDOM.close();
+  }
+});
+
+test("an unavailable lyric choice keeps the existing library entry intact", async () => {
+  const server = preferenceServer({ ...saved, source: "Personal", plain: "" });
+  server.lyricPreferences.set(song.id, { version: 2, offset: 300, choice: 42 });
+  const queries: number[] = [];
+  const device = await fixture(song, undefined, async ({ id }) => {
+    if (id !== undefined) queries.push(id);
+    return [standardTake]; // A different ID is filtered out on the exact lookup.
+  }, undefined, undefined, server);
+  try {
+    expect(queries).toEqual([42]);
+    expect(device.get("lines").textContent).toContain("One!");
+    expect(device.get("bookmark").getAttribute("aria-pressed")).toBe("true");
+    expect(device.get("offset").innerText).toBe("+0,3 s");
+    expect(server.lyricPreferences.get(song.id)?.choice).toBe(42);
+    expect(device.requests).not.toContain("/api/save");
+  } finally {
+    await device.win.happyDOM.close();
+  }
+});
+
 test("resizing into the desktop player preserves the verse, cover and mobile drawer preference", async () => {
   const image = "https://i.scdn.co/image/normal";
   const imageLarge = "https://i.scdn.co/image/large";
@@ -856,7 +1408,8 @@ test("resizing into the desktop player preserves the verse, cover and mobile dra
   const { get, win, doc, setDesktop, controls } = device;
   try {
     const phone = "(orientation: landscape) and (min-width: 540px) and (max-height: 600px) and (pointer: coarse)";
-    expect(device.layoutQuery.split(", ").at(-1)).toBe(phone);
+    expect(device.phoneQuery).toBe(phone);
+    expect(device.layoutQuery).toBe("(min-width: 900px) and (min-height: 480px) and (pointer: fine)");
     expect(await Bun.file("dist/style.css").text()).toContain(phone);
     const point = touchProgress(device);
     point("pointerdown", 16);
@@ -1018,6 +1571,128 @@ function drawerGesture({ win }: Awaited<ReturnType<typeof fixture>>) {
       target.dispatchEvent(new win.MouseEvent("click", { detail: 1, bubbles: true }));
   };
 }
+
+test("landscape keeps the cover and track in the header while the controls slide away", async () => {
+  const device = await fixture(
+    { ...song, image: "https://i.scdn.co/image/normal", position: 15000 },
+    { ...saved, source: "Personal", plain: "" },
+  );
+  const { win, get, doc, controls, setLandscape } = device;
+  const swipe = drawerGesture(device);
+  try {
+    const point = touchProgress(device);
+    point("pointerdown", 16);
+    point("pointercancel", 16);
+    const verse = get("lines").querySelector(".active")!;
+    const handle = get("controls-toggle");
+    const row = get("playback");
+    expect(verse?.textContent).toBe("Two");
+    setLandscape(true);
+    const header = doc.querySelector("header")!;
+    for (const id of ["progress", "transport"])
+      expect(row.contains(get(id))).toBeTrue();
+    expect(header.querySelector(".sleeve")).toBeTruthy();
+    expect(header.contains(get("art"))).toBeTrue();
+    expect(header.contains(get("title"))).toBeTrue();
+    expect(header.contains(get("artist"))).toBeTrue();
+    expect(get("brand").hidden).toBeTrue();
+    expect(get("tools").hidden).toBeFalse();
+    expect(handle.hidden).toBeFalse();
+    swipe(get("play"), 40);
+    expect(row.hidden).toBeTrue();
+    expect(row.hasAttribute("inert")).toBeTrue();
+    expect(get("song").hidden).toBeFalse();
+    expect(get("spotify").hidden).toBeFalse();
+    expect(get("spotify").getAttribute("href")).toBe("https://open.spotify.com/track/" + song.id);
+    expect(get("title").textContent).toBe(song.title);
+    expect(get("artist").textContent).toBe(song.artist);
+    expect(handle.getAttribute("aria-expanded")).toBe("false");
+    expect(get("tools").hidden).toBeFalse();
+    swipe(handle);
+    expect(row.hidden).toBeTrue();
+    swipe(handle, -48);
+    expect(row.hidden).toBeFalse();
+    swipe(get("elapsed"), 42);
+    expect(row.hidden).toBeTrue();
+    setLandscape(false);
+    expect(header.contains(get("song"))).toBeTrue();
+    expect(get("song").contains(get("art"))).toBeTrue();
+    expect(get("song").querySelector(".sleeve")).toBeTruthy();
+    expect(get("song").hidden).toBeFalse();
+    setLandscape(true);
+    expect(header.contains(get("art"))).toBeTrue();
+    expect(header.contains(get("title"))).toBeTrue();
+    expect(row.hidden).toBeTrue();
+    swipe(handle, -50);
+    expect(get("lines").querySelector(".active")).toBe(verse);
+    expect(controls).toEqual([]);
+    swipe(get("play"), 3);
+    expect(controls).toEqual([{ id: song.id, action: "play" }]);
+  } finally { await win.happyDOM.close(); }
+});
+
+test("landscape follows iOS height on resume and rotation without retaining portrait or zoom offsets", async () => {
+  const device = await fixture(song, saved);
+  const { win, get, viewport, setLandscape } = device;
+  try {
+    const height = () => get("player").parentElement!.style.getPropertyValue("--visible-height");
+    expect(height()).toBe("");
+    setLandscape(true);
+    expect(height()).toBe("393px");
+    viewport.height = 334;
+    win.dispatchEvent(new win.Event("pageshow"));
+    expect(height()).toBe("334px");
+    viewport.height = -1;
+    viewport.dispatchEvent(new win.Event("resize"));
+    expect(height()).toBe("334px");
+    viewport.scale = 2;
+    viewport.height = 167;
+    viewport.dispatchEvent(new win.Event("resize"));
+    expect(height()).toBe("334px");
+    viewport.scale = 1;
+    viewport.height = 393;
+    viewport.dispatchEvent(new win.Event("resize"));
+    expect(height()).toBe("393px");
+    setLandscape(false);
+    expect(height()).toBe("");
+    expect(get("player").querySelector("#song")).toBeNull();
+  } finally { await win.happyDOM.close(); }
+});
+
+test("an installed phone returning to portrait clears only the stray page offset", async () => {
+  const device = await fixture(song, saved, undefined, undefined, undefined, undefined, undefined,
+    { standalone: true });
+  const { win, get, viewport, setLandscape } = device;
+  try {
+    let outer = 0;
+    Object.defineProperties(win, {
+      scrollY: { get: () => outer },
+      scrollTo: { value: ({ top }: { top: number }) => { outer = top; } },
+    });
+    setLandscape(true);
+    const lyrics = get("scroll");
+    lyrics.dispatchEvent(new win.Event("wheel"));
+    lyrics.scrollTop = 421;
+    outer = 59;
+    viewport.height = 852;
+    setLandscape(false);
+    expect(outer).toBe(0);
+    expect(lyrics.scrollTop).toBe(421);
+    expect(get("player").parentElement!.style.getPropertyValue("--visible-height")).toBe("");
+    outer = 59;
+    viewport.scale = 1.5;
+    viewport.dispatchEvent(new win.Event("resize"));
+    expect(outer).toBe(59);
+    viewport.scale = 1;
+    get("settings").click();
+    viewport.dispatchEvent(new win.Event("resize"));
+    expect(outer).toBe(59);
+    get("close").click();
+    viewport.dispatchEvent(new win.Event("resize"));
+    expect(outer).toBe(0);
+    expect(lyrics.scrollTop).toBe(421);
+  } finally { await win.happyDOM.close(); }
+});
 
 test("transport taps with small finger movements send one command and never show the handle", async () => {
   const device = await fixture(song, saved);
@@ -1475,12 +2150,13 @@ for (const [language, first, second] of [
     language +
       " katakana preserves original verses, cues and seek handlers with furigana off",
     async () => {
-      const { win, get, controls } = await fixture(song, {
+      const server = libraryServer({
         ...saved,
         source: "Personal",
         plain: "",
         synced: "[00:08] " + first + "  \n[00:13]\t" + second + "\u00a0",
       });
+      const { win, get, controls } = await openDevice(server, song);
       try {
         const lines = get("lines");
         const rows = [...lines.querySelectorAll("p")];
@@ -1492,7 +2168,8 @@ for (const [language, first, second] of [
         get("ruby").click();
         get("settings").click();
         get("katakana").click();
-        expect(win.localStorage.getItem("katakana")).toBe("on");
+        await Bun.sleep(0);
+        expect(server.lyricPreferences.get("display")?.katakana).toBe(true);
         expect(get("ruby").getAttribute("aria-pressed")).toBe("false");
         expect(lines.classList.contains("katakana")).toBe(true);
         expect(rows[0].querySelector(".interlude")).toBe(cue);
@@ -1519,7 +2196,8 @@ for (const [language, first, second] of [
         expect(get("edit").hidden).toBe(true);
         get("katakana").click();
         get("close").click();
-        expect(win.localStorage.getItem("katakana")).toBe("off");
+        await Bun.sleep(0);
+        expect(server.lyricPreferences.get("display")?.katakana).toBe(false);
         expect(get("ruby").getAttribute("aria-pressed")).toBe("true");
         expect(lines.querySelector("ruby.phonetic")).toBeNull();
         expect(rows.map((row) => row.textContent)).toEqual([first, second]);
@@ -2245,6 +2923,25 @@ test("a saved measurement takes priority and the editor still contains the origi
     await win.happyDOM.close();
   }
 });
+test("a partially timed recording highlights only between trusted starts and preserves seeking", async () => {
+  const synced = "the fire of the moon\nthe tiny train rolls\na missing line\nwe are here today\nthe end";
+  const { win, get, controls } = await fixture(song, {
+    ...saved, source: "Personal", synced, plain: "",
+    timing: { duration: song.duration, starts: [2000, 4000, 6000, 8000, 10000],
+      rests: [], matched: 4, unmatched: [2] },
+  }, undefined, undefined, undefined, undefined, undefined, { motion: true });
+  try {
+    const rows = Array.from(get("lines").children);
+    expect(get("source").innerText).toContain("Aproximada");
+    expect(rows.map(row => !!row.querySelector(".syllable"))).toEqual([true, false, false, true, false]);
+    expect(rows.map(row => row.textContent).join("\n")).toBe(synced);
+    (rows[3] as HTMLElement).click();
+    await Bun.sleep(10);
+    expect(controls).toEqual([{ id: song.id, action: "seek", position: 8000 }]);
+  } finally {
+    await win.happyDOM.close();
+  }
+});
 test("late timing results never overwrite a replacement or its manual marks", async () => {
   const pending = Promise.withResolvers<object[]>();
   const { win, get, controls } = await fixture(
@@ -2653,6 +3350,9 @@ test("the selected language is used on startup, in seasonal clues, the library a
     get("library").click();
     get("open-passport").click();
     await Bun.sleep(15);
+    expect(get("passport-empty").querySelector("span")?.textContent).toBe(
+      translations.ja["Pon una canción con el tren a la vista para descubrir pasajeros."],
+    );
     get("passenger-grid").children[3].click();
     get("designs").children[4].click();
     expect(get("seasonal-clue").textContent).toBe(translations.ja["Cuando florecen los cerezos"]);
@@ -2829,6 +3529,223 @@ test("a season inside a line follows its inferred sung word in both directions",
     expect(singing()).toContain("す");
     expect(lines.dataset.season).toBe("spring");
     point("pointercancel", before);
+    expect(device.controls).toHaveLength(0);
+  } finally {
+    await device.win.happyDOM.close();
+  }
+});
+
+// Drive real player frames without a seek or an extra Spotify sample.
+function playbackFrames() {
+  let now = 1000;
+  const pending: FrameRequestCallback[] = [];
+  return {
+    now: () => now,
+    request: (draw: FrameRequestCallback) => pending.push(draw),
+    advance(ms: number) {
+      now += ms;
+      for (const draw of pending.splice(0)) draw(now);
+    },
+  };
+}
+
+test("the first sample after dragging cannot replay a verse, even when the seek took 750 ms", async () => {
+  const frames = playbackFrames();
+  const server = libraryServer({
+    ...saved, plain: "", source: "Personal",
+    synced: "[00:01]One\n[00:16]Two\n[00:30.8]Three",
+  });
+  const ack = Promise.withResolvers<number>();
+  server.control = () => ack.promise;
+  const playing = { ...song, playing: true, position: 8000 };
+  const device = await fixture(
+    playing, undefined, undefined, undefined, undefined, server, undefined, { frames },
+  );
+  try {
+    const point = touchProgress(device);
+    const verse = () => device.get("lines").querySelector(".active")?.textContent;
+    frames.advance(40);
+    point("pointerdown", 10);
+    point("pointermove", 30);
+    point("pointerup", 30);
+    frames.advance(750);
+    expect(verse()).toBe("Two");
+    ack.resolve(204);
+    await Bun.sleep(0);
+    frames.advance(440);
+    expect(verse()).toBe("Three");
+    device.setSong({ ...playing, position: 30440 });
+    await resume(device);
+    for (let i = 0; i < 30; i++) {
+      frames.advance(40);
+      expect(verse()).toBe("Three");
+    }
+    expect(device.controls).toEqual([{ action: "seek", position: 30000, id: song.id }]);
+    // A real seek from Spotify must still move the highlight immediately.
+    device.setSong({ ...playing, position: 9000 });
+    await resume(device);
+    frames.advance(40);
+    expect(verse()).toBe("One");
+  } finally {
+    ack.resolve(204);
+    await device.win.happyDOM.close();
+  }
+});
+
+test("a pending retime cannot follow a track change into the next song", async () => {
+  const frames = playbackFrames();
+  const ready = Promise.withResolvers<object>();
+  const server = libraryServer(saved);
+  const device = await fixture(
+    { ...song, playing: true, position: 18000 }, undefined, undefined,
+    undefined, () => ready.promise, server, undefined, { frames },
+  );
+  try {
+    frames.advance(40);
+    const verse = () => device.get("lines").querySelector(".active")?.textContent;
+    expect(verse()).toBe("Two");
+    ready.resolve({ timing: {
+      duration: song.duration, starts: [5000, 20000, 31000], rests: [23600],
+    } });
+    await Bun.sleep(0);
+    frames.advance(40);
+    expect(verse()).toBe("Two");
+    const next = { ...song, id: "u".repeat(22), title: "Next", playing: true, position: 18000 };
+    server.saved = {
+      ...saved, id: "next", target: next.id, source: "Personal",
+      plain: "", synced: "[00:01]Before\n[00:12]Now\n[00:28]After",
+    };
+    device.setSong(next);
+    await resume(device);
+    frames.advance(40);
+    expect(verse()).toBe("Now");
+    frames.advance(14000);
+    expect(verse()).toBe("After");
+    expect(device.get("lines").children.length).toBe(3);
+  } finally {
+    ready.resolve({});
+    await device.win.happyDOM.close();
+  }
+});
+
+for (const kind of ["reference", "cloud", "words", "reprise", "refresh"]) {
+  test(`late ${kind} timing does not replay the active verse`, async () => {
+    const playing = { ...song, duration: 18000, playing: true, position: 4000 };
+    const plain = "At the station\nInside the train\nPast the river\nUnder the moon\nBeyond the hills\nAlong the line";
+    const item = { ...saved, duration: playing.duration, plain, updated: 7 };
+    const server = libraryServer(item);
+    const frames = playbackFrames();
+    const ready = Promise.withResolvers<void>();
+    const starts = [1400, 5200, 7200, 10300, 14300, 15700];
+    const lookup = async () => {
+      if (kind !== "reference") return [];
+      await ready.promise;
+      const synced = plain.split("\n").map((line, i) => stamp(starts[i]) + line).join("\n");
+      return [{ ...playing, id: 81, synced }];
+    };
+    const timing = {
+      duration: playing.duration, starts, rests: [],
+      ...(kind === "words" ? {
+        words: [{ ms: 5200, marks: [{ at: 7, ms: 5900 }, { at: 11, ms: 6500 }] }],
+      } : {}),
+      ...(kind === "reprise" ? { reprises: [{ index: 1, ms: 13000 }] } : {}),
+    };
+    const align = async () => {
+      if (kind === "reference" || kind === "refresh") return {};
+      await ready.promise;
+      return { timing };
+    };
+    const device = await fixture(
+      playing, undefined, lookup, undefined, align, server, undefined, { frames, motion: true },
+    );
+    const { get, win, controls } = device;
+    try {
+      const lines = get("lines");
+      const active = () => lines.querySelector(".active");
+      frames.advance(40);
+      const singing = active();
+      expect(singing?.textContent).toBe("Inside the train");
+      if (kind === "refresh") {
+        // Another device saved a measurement without changing the lyrics.
+        server.saved = { ...item, timing };
+        server.trackVersions.set(playing.id, 1);
+        device.setSong({ ...playing, position: 4040 });
+        await resume(device);
+        expect(server.stateReads).toBe(2);
+      } else {
+        ready.resolve();
+        await Bun.sleep(0);
+      }
+      // The measured second line starts at 5.2s. Applying it retroactively
+      // at 4s used to play the first line and then the second all over again.
+      frames.advance(80);
+      expect(active()?.textContent).toBe("Inside the train");
+      frames.advance(1200);
+      expect(active()).toBe(singing);
+      if (kind === "words") expect(singing?.querySelector(".syllable")).toBeNull();
+      frames.advance(1480); // 6.8s, between the old and new third verse starts.
+      expect(active()).toBe(singing);
+      frames.advance(520);
+      expect(active()?.textContent).toBe("Past the river");
+      expect(get("source").innerText).toContain("Sincronizada");
+      expect(controls).toHaveLength(0);
+      if (kind === "reprise") {
+        frames.advance(5800);
+        expect(active()?.textContent).toBe("Inside the train");
+        expect(active()).not.toBe(singing);
+      }
+      // A deliberate replay now uses the corrected start, not the estimate.
+      lines.children[1].click();
+      expect(controls).toEqual([{ action: "seek", id: playing.id, position: starts[1] }]);
+      if (kind === "words")
+        expect(active()?.querySelector(".singing")?.textContent?.trim()).toBe("Inside");
+    } finally {
+      await win.happyDOM.close();
+    }
+  });
+}
+
+test("a live furigana fix updates ruby without singing the previous syllable again", async () => {
+  const text = "明日の春まで";
+  const synced = "[00:01]" + text + "\n[00:03.60]冬を待つ\n[00:06.50]またね";
+  const server = preferenceServer({ ...saved, source: "Personal", plain: "", synced });
+  const frames = playbackFrames();
+  class Tokens {
+    onmessage?: (event: any) => void;
+    postMessage({ id }: any) {
+      const result = [
+        [{ text: "明日", reading: "あした" }, { text: "の" }, { text: "春", reading: "はる" }, { text: "まで" }],
+        [{ text: "冬を待つ" }], [{ text: "またね" }],
+      ];
+      queueMicrotask(() => this.onmessage?.({ data: { id, result } }));
+    }
+  }
+  const device = await fixture({ ...song, title: "Winter", playing: true, position: 2000 },
+    undefined, undefined, undefined, undefined, server,
+    { Worker: Tokens as any, katakana: false }, { frames, motion: true });
+  try {
+    const lines = device.get("lines");
+    const singing = () => lines.querySelector(".active .singing")?.textContent;
+    // 春 starts at 2.067s with あした and 2.194s with みょうにち.
+    frames.advance(120);
+    expect(singing()).toContain("春");
+    expect(lines.dataset.season).toBe("spring");
+    const key = JSON.stringify([text, 0, "明日"]);
+    for (const push of server.preferencePackets)
+      push({ type: "readings", target: song.id, state: { version: 1, values: { [key]: "みょうにち" } } });
+    frames.advance(40);
+    expect(displayed(device)[0]).toBe("みょうにち");
+    expect(singing()).toContain("春");
+    expect(lines.dataset.season).toBe("spring");
+    const point = touchProgress(device);
+    point("pointerdown", 1.2);
+    point("pointermove", 2.12);
+    expect(singing()).toBe("の");
+    expect(lines.dataset.season).toBe("winter");
+    point("pointermove", 2.25);
+    expect(singing()).toContain("春");
+    expect(lines.dataset.season).toBe("spring");
+    point("pointercancel", 2.25);
     expect(device.controls).toHaveLength(0);
   } finally {
     await device.win.happyDOM.close();

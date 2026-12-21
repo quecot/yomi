@@ -22,12 +22,15 @@ export type Encounter = {
 export type PassportDelta = {
   version: number;
   entries: Encounter[];
+  // Full list for this revision, including when only a read has changed.
+  unread?: string[];
   paints?: Record<string, number>;
   edition?: number;
 };
 export type PassportRequest = {
   since: number;
   entries: Encounter[];
+  read?: string[];
   edition?: number;
 };
 export const batchSize = 8;
@@ -43,14 +46,26 @@ export function keyOf(entry: Encounter) {
   return slot(entry.id, entry.look);
 }
 
+export function validSlot(key: unknown): key is string {
+  if (typeof key !== "string") return false;
+  const [id, digit] = key.split(":");
+  const look = Number(digit);
+  return Object.hasOwn(roster, id) &&
+    Number.isInteger(look) && look >= 0 &&
+    (look <= roster[id as PassengerId] || look === 5) &&
+    key === slot(id as PassengerId, look);
+}
+
 // Earlier installed PWAs strictly validate the nine ticket fields. Send
 // the new colours alongside them until those clients have updated as well.
 export function passportWire({
   version,
   entries,
+  unread,
   edition,
 }: PassportDelta): PassportDelta {
   const delta: PassportDelta = { version, entries };
+  if (unread !== undefined) delta.unread = unread;
   if (edition !== undefined) delta.edition = edition;
   if (!entries.some((entry) => entry.paint !== undefined)) return delta;
   const paints: Record<string, number> = {};
@@ -107,6 +122,11 @@ export function passportRequest(value: unknown): value is PassportRequest {
     Array.isArray(request.entries) &&
     request.entries.length <= batchSize &&
     request.entries.every(validEncounter) &&
-    new Set(request.entries.map(keyOf)).size === request.entries.length
+    new Set(request.entries.map(keyOf)).size === request.entries.length &&
+    (request.read === undefined ||
+      (Array.isArray(request.read) &&
+        request.read.length <= batchSize &&
+        request.read.every(validSlot) &&
+        new Set(request.read).size === request.read.length))
   );
 }

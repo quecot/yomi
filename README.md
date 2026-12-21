@@ -18,11 +18,11 @@ For Japanese speakers learning other languages, I did it the other way round. Yo
 
 ![Sing with me, Canta conmigo and Canta amb mi, with katakana above each word.](docs/media/katakana.jpg)
 
-Hold a kanji to save the singer’s pronunciation for that song. Your corrections and any [lyrics you add](mobile/README.md#lyrics-and-timing) sync across devices.
+Hold a kanji to save the singer’s pronunciation for that song. Your corrections, [lyrics](mobile/README.md#lyrics-and-timing) and timing adjustments sync across devices.
 
 ## Word by word
 
-Tap a line to hear it again. Yomi highlights words and syllables as you sing. If a song only has line timings, Yomi estimates when each word starts.
+Tap a line to hear it again. Yomi highlights words and syllables as you sing. If a song only has line timings, Yomi estimates word starts where the rhythm is clear and highlights the whole line elsewhere.
 
 Turn on **Settings → Lyric effects** and a star might skate past when you sing 星. Choose **Some** for 100 handpicked words or **All** for all 500.
 
@@ -37,7 +37,7 @@ When the singer gets to 夏 (summer), the cherry blossoms give way to green leav
 
 [![The train passes cherry blossoms, a summer lake, autumn leaves and snow.](docs/media/seasonal-train.webp)](docs/media/four-seasons.mp4)
 
-There are **30 passengers and 160 looks** to spot. Your first encounter with each one leaves a ticket in **Library → Passport** with the song you were playing. The chick with dango only rides during cherry blossom season.
+There are **30 passengers and 160 looks** to spot. Tap a new passenger’s ticket to see the song you met them on. You’ll find it again in **Library → Passports**. The chick with dango only rides during cherry blossom season.
 
 ![A chick with dango peers out of a train window beside a ticket for Spring Express stamped in Kyoto.](docs/media/first-ticket.webp)
 

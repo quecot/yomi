@@ -190,3 +190,140 @@ test("pushes cannot cross editions in either direction", async () => {
     expect(() => passportSync(storage, send, () => {}, -1)).toThrow(RangeError);
   });
 });
+
+test("a read beats the discovery acknowledgement, even across a reload without a connection", async () => {
+  await withStorage(async storage => {
+    const delivery = Promise.withResolvers<PassportDelta>();
+    const key = "cat:0";
+    const requests: PassportRequest[] = [];
+    const phone = passportSync(storage, async request => {
+      if (!request.entries.length && !request.read)
+        return { version: 0, entries: [], unread: [] };
+      requests.push(request);
+      if (request.entries.length) return delivery.promise;
+      throw Error("offline");
+    }, () => {});
+    phone.resume();
+    await Bun.sleep(1);
+    phone.discover([ticket]);
+    expect(phone.unread.has(key)).toBeTrue();
+    expect(phone.markRead("cat:1")).toBeFalse();
+    expect(phone.markRead(key)).toBeTrue();
+    expect(phone.markRead(key)).toBeFalse();
+    const issued = { version: 1, entries: [ticket], unread: [key] };
+    phone.receive(issued);
+    expect(phone.unread.size).toBe(0);
+    delivery.resolve(issued);
+    await Bun.sleep(1);
+    expect(requests[1].read).toEqual([key]);
+    expect(phone.unread.size).toBe(0);
+    expect(storage.length).toBe(1);
+    const reopened = passportSync(storage, async request => {
+      requests.push(request);
+      return { version: 2, entries: [ticket], unread: [] };
+    }, () => {});
+    reopened.resume();
+    await Bun.sleep(1);
+    expect(requests.at(-1)).toEqual({ since: 0, entries: [], read: [key] });
+    expect(storage.length).toBe(0);
+    expect(reopened.tickets.size).toBe(1);
+    expect(reopened.unread.size).toBe(0);
+  });
+});
+
+test("older replies and an out-of-order live stream never restore an already read dot", async () => {
+  await withStorage(async storage => {
+    const initial = Promise.withResolvers<PassportDelta>();
+    const additional = { ...ticket, look: 2 };
+    const latest = { version: 3, entries: [ticket, additional], unread: ["cat:2"] };
+    let count = 0;
+    const observed: string[][] = [];
+    const sync = passportSync(storage, async () => ++count === 1 ? initial.promise : latest,
+      () => observed.push([...sync.unread]));
+    sync.resume();
+    sync.receive({ ...latest, entries: [additional] });
+    initial.resolve({ version: 1, entries: [ticket], unread: ["cat:0"] });
+    await Bun.sleep(1);
+    expect(count).toBe(2);
+    expect(sync.tickets.size).toBe(2);
+    expect(observed.every(keys => !keys.includes("cat:0"))).toBeTrue();
+    expect([...sync.unread]).toEqual(["cat:2"]);
+    sync.receive({ version: 4, entries: [], unread: [] });
+    sync.receive(latest);
+    expect(sync.unread.size).toBe(0);
+  });
+});
+
+test("an offline read stays in the same batch as its ticket before earlier queued reads", async () => {
+  await withStorage(async storage => {
+    const keys = ["frog:0", "frog:1", "frog:2", "frog:3", "bear:0", "bear:1", "bear:2", "bear:3"];
+    for (const key of keys) storage.setItem("yomi:passport:read:" + key, "1");
+    storage.setItem("yomi:passport:pending:cat:0", JSON.stringify(ticket));
+    storage.setItem("yomi:passport:read:cat:0", "1");
+    const requests: PassportRequest[] = [];
+    const sync = passportSync(storage, async request => {
+      requests.push(request);
+      return { version: requests.length, entries: request.entries, unread: [] };
+    }, () => {});
+    sync.resume();
+    await Bun.sleep(1);
+    expect(requests.length).toBe(2);
+    expect(requests[0].entries).toEqual([ticket]);
+    expect(requests[0].read).toContain("cat:0");
+    expect(requests.every(passportRequest)).toBeTrue();
+    expect(sync.unread.size).toBe(0);
+    expect(storage.length).toBe(0);
+  });
+});
+
+test("offline tabs preserve the first encounter instead of replacing it with a later one", async () => {
+  await withStorage(async storage => {
+    const offline = async (request: PassportRequest) => {
+      if (request.entries.length) throw Error("offline");
+      return { version: 0, entries: [], unread: [] };
+    };
+    const one = passportSync(storage, offline, () => {});
+    const two = passportSync(storage, offline, () => {});
+    one.resume();
+    two.resume();
+    await Bun.sleep(1);
+    one.discover([ticket]);
+    one.markRead("cat:0");
+    two.discover([{ ...ticket, title: "Later", at: ticket.at + 500 }]);
+    await Bun.sleep(1);
+    expect(two.tickets.get("cat:0")).toEqual(ticket);
+    expect(two.unread.size).toBe(0);
+    const sent: PassportRequest[] = [];
+    const next = passportSync(storage, async request => {
+      sent.push(request);
+      return { version: 1, entries: request.entries, unread: [] };
+    }, () => {});
+    next.resume();
+    await Bun.sleep(1);
+    expect(sent[0]).toEqual({ since: 0, entries: [ticket], read: ["cat:0"] });
+    expect(storage.length).toBe(0);
+  });
+});
+
+test("a failed cold start keeps discoveries provisional but remembers an explicit read before reconnecting", async () => {
+  await withStorage(async storage => {
+    const pending = passportSync(storage, async () => { throw Error("offline"); }, () => {});
+    const other = { ...ticket, look: 2, side: "right" as const };
+    pending.resume();
+    await Bun.sleep(1);
+    pending.discover([ticket, other]);
+    expect(pending.unread.size).toBe(0);
+    expect(pending.markRead("cat:0")).toBeTrue();
+    await Bun.sleep(1);
+    const sent: PassportRequest[] = [];
+    const reopened = passportSync(storage, async request => {
+      sent.push(request);
+      return { version: 1, entries: request.entries, unread: ["cat:2"] };
+    }, () => {});
+    reopened.resume();
+    await Bun.sleep(1);
+    expect(sent[0].read).toEqual(["cat:0"]);
+    expect([...reopened.unread]).toEqual(["cat:2"]);
+    expect(storage.length).toBe(0);
+  });
+});

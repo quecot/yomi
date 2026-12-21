@@ -67,6 +67,7 @@ export function fromLrc(track: RequestTrack, lrc: string): Timing | null {
     starts,
     rests: [...new Set(rests)],
     matched: p.matched,
+    ...(p.estimated ? { unmatched: p.rows.flatMap((row, i) => row.estimated ? [i] : []) } : {}),
     ...(words.length ? { words } : {}),
   };
   return validTiming(timing, lines.length, duration) ? timing : null;
@@ -273,6 +274,7 @@ export function fromAudio(
   if (steps.length < 3) return null;
   const stride = median(steps);
   const starts = Array<number>(n);
+  const unmatched: number[] = [];
   const rests: number[] = [];
   let from = -1;
   for (const point of pts) {
@@ -282,6 +284,7 @@ export function fromAudio(
         ? Math.max(0, point.start - point.index * stride)
         : starts[from];
     for (let i = from + 1; i < point.index; i++) {
+      unmatched.push(i);
       starts[i] = Math.round(
         from === -1
           ? start + ((point.start - start) * i) / point.index
@@ -293,8 +296,10 @@ export function fromAudio(
     from = point.index;
   }
   const last = pts.at(-1)!;
-  for (let i = last.index + 1; i < n; i++)
+  for (let i = last.index + 1; i < n; i++) {
+    unmatched.push(i);
     starts[i] = Math.round(last.start + stride * (i - last.index));
+  }
   for (const [i, p] of pts.entries()) {
     const next = pts[i + 1];
     const stop = next?.start ?? duration;
@@ -345,6 +350,7 @@ export function fromAudio(
     starts,
     rests,
     matched: pts.length,
+    ...(unmatched.length ? { unmatched } : {}),
     reprises,
     ...(words.length ? { words } : {}),
   };

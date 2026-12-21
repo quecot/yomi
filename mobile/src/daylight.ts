@@ -248,11 +248,19 @@ export function trainMotion() {
   return (ms: number, now: number, playing: boolean, seek = false) => {
     const dt = now - previous;
     const jump = ms - previousMs - (running ? dt : 0);
-    if (seek || dt < 0 || dt > 1100 || Math.abs(jump) > 420) {
+    const gap = dt < 0 || dt > 1100;
+    const reset = seek || gap || Math.abs(jump) > 420;
+    const corrected = reset && !seek && previous !== -Infinity;
+    let elapsed = 0;
+    if (reset) {
+      // A Spotify position correction can jump either way. Keep the
+      // landscape rolling only for the real time between visible frames.
+      if (running && !seek && !gap) elapsed = dt;
       clock = ms;
       drive = playing ? 1 : 0;
       lean = 0;
     } else {
+      const before = clock;
       const next = clamp(drive + ((running ? 1 : -1) * dt) / rampMs);
       if (next !== drive) {
         clock += Math.abs(integral(next) - integral(drive)) * rampMs;
@@ -264,6 +272,7 @@ export function trainMotion() {
         clock +=
           Math.abs(error) < 1 ? error : error * (1 - Math.exp(-dt / 1250));
       }
+      elapsed = Math.max(0, clock - before);
       drive = next;
       const pitch = (playing ? -1 : 1) * 4 * drive * (1 - drive);
       lean += (pitch - lean) * (1 - Math.exp(-dt / 70));
@@ -272,6 +281,6 @@ export function trainMotion() {
     previous = now;
     previousMs = ms;
     running = playing;
-    return { ms: clock, lean };
+    return { ms: clock, lean, elapsed, corrected };
   };
 }

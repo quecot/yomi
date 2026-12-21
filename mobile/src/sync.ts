@@ -119,6 +119,11 @@ export function validTiming(t: Timing, count: number, duration: number) {
     (!Number.isInteger(t.matched) || t.matched < 0 || t.matched > count)
   )
     return false;
+  if (t.unmatched !== undefined && (
+    !Array.isArray(t.unmatched) || t.unmatched.length !== count - (t.matched ?? count) ||
+    !t.unmatched.every((index, i, all) =>
+      Number.isInteger(index) && index >= 0 && index < count && (!i || index > all[i - 1]))
+  )) return false;
   const repeats = t.reprises ?? [];
   if (
     !Array.isArray(repeats) ||
@@ -342,10 +347,15 @@ export function plan(
     timing &&
     validTiming(timing, text.length, duration)
   ) {
+    const matched = timing.matched ?? text.length;
     const rows: Line[] = text.map((text, i) => ({
       text,
       ms: timing.starts[i],
     }));
+    // Earlier partial alignments only reported a count. Never guess which
+    // of those starts were measured when that information is missing.
+    if (matched < text.length)
+      for (const i of timing.unmatched ?? rows.keys()) rows[i].estimated = true;
     for (const ms of timing.rests) rows.push({ text: "", ms });
     for (const repeat of timing.reprises ?? [])
       rows.push({ text: text[repeat.index], ms: repeat.ms });
@@ -366,7 +376,6 @@ export function plan(
           row.marks = marks;
       }
     }
-    const matched = timing.matched ?? text.length;
     return { rows, matched, estimated: matched < text.length };
   }
   const ref = referenceLines(reference, duration);
@@ -388,7 +397,9 @@ export function plan(
     }
   }
   const shift = completeAnchors(known, points, wordEnds, text.length, duration);
-  const rows: Line[] = text.map((text, i) => ({ text, ms: known.get(i) ?? 0 }));
+  const rows: Line[] = text.map((text, i) =>
+    known.has(i) ? { text, ms: known.get(i)! } : { text, ms: 0, estimated: true },
+  );
   if (known.size < rows.length)
     estimateLines(
       rows,

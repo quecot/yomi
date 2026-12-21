@@ -3,6 +3,7 @@ import type { Song } from "./timing";
 import type { Carriage } from "./boarding";
 import type { Season } from "./daylight";
 import type { ReadingState } from "./reading-state";
+import type { LyricPreferences } from "./lyric-preferences";
 import type { PassportDelta } from "./passport-state";
 
 export type PlaybackEvent<State> =
@@ -10,6 +11,7 @@ export type PlaybackEvent<State> =
   | { type: "permission"; eraseAfter: number }
   | ({ type: "passport" } & PassportDelta)
   | { type: "readings"; target: string; state: ReadingState }
+  | { type: "lyric-preferences"; target: string; state: LyricPreferences }
   | { type: "preview"; id: string; action: string; position?: number }
   | { type: "settled"; id: string; action: string; accepted: boolean }
   | { type: "sample"; data: Snapshot; state?: State };
@@ -27,13 +29,15 @@ export type Snapshot = {
   nextRead?: number;
   trackRevision?: number;
   readingVersion?: number;
+  lyricPreferences?: LyricPreferences;
+  displayPreferences?: LyricPreferences;
   seasonOverride?: Season | null;
 };
 
 // A control supersedes an outstanding sample. Never replay a command on reconnect.
 export function playbackChannel<State>(
   receive: (event: PlaybackEvent<State>) => void,
-  onReconnect?: () => void,
+  onOpen?: (reconnected: boolean) => void,
 ) {
   let socket: WebSocket | undefined;
   let opened = false;
@@ -57,7 +61,7 @@ export function playbackChannel<State>(
       socket = ws;
       ws.onopen = () => {
         if (socket !== ws) return;
-        if (opened) onReconnect?.();
+        onOpen?.(opened);
         opened = true;
       };
       ws.onmessage = ({ data }) => {
@@ -123,7 +127,7 @@ export function playbackChannel<State>(
       return reply;
     });
   }
-  // A saved text can receive reading corrections without querying Spotify.
+  // A saved text can receive preferences and corrections without querying Spotify.
   function listen() {
     connect();
     return socket?.readyState === 1;

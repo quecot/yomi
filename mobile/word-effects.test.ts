@@ -266,10 +266,11 @@ test("ruby readings, syllable wrappers and interlude dots don't shift word offse
   }
 });
 
-test("opt in only, device persistence, and switching off during a pending import", async () => {
+test("opt in only, preference persistence, and switching off during a pending import", async () => {
   const { input, scroll, row, win } = setup();
   try {
     let loads = 0, players = 0, updates = 0, resets = 0;
+    const saved: { effects?: boolean } = {};
     const deferred = Promise.withResolvers<void>();
     function attach() {
       return wordEffectSetting(input, scroll, async () => {
@@ -279,7 +280,7 @@ test("opt in only, device persistence, and switching off during a pending import
           players++;
           return { update() { updates++; }, reset() { resets++; }, setMode() {} };
         }};
-      }, message => { throw Error(message); });
+      }, message => { throw Error(message); }, saved, change => Object.assign(saved, change));
     }
     const prefs = attach();
     const render = () => prefs.update(row, [{ text: "rain", ms: 0 }], 0, 5000, 200, false);
@@ -300,13 +301,13 @@ test("opt in only, device persistence, and switching off during a pending import
     await Bun.sleep(0);
     render();
     expect(updates).toBe(1);
-    expect(win.localStorage.getItem("word-effects")).toBe("on");
+    expect(saved.effects).toBeTrue();
     input.click();
     expect(resets).toBe(1);
-    expect(win.localStorage.getItem("word-effects")).toBe("off");
-    win.localStorage.setItem("word-effects", "on");
-    attach();
+    expect(saved.effects).toBeFalse();
+    prefs.apply({ effects: true });
     expect(input.checked).toBeTrue();
+    expect(saved.effects).toBeFalse(); // Receiving a change never echoes it.
   } finally {
     await win.happyDOM.close();
   }
@@ -315,7 +316,9 @@ test("opt in only, device persistence, and switching off during a pending import
 test("the inline selector precedes the switch and each label controls only its own input", async () => {
   const { doc, win, input, scroll } = setup();
   try {
-    wordEffectSetting(input, scroll, async () => ({ createWordEffects }), message => { throw Error(message); });
+    const saved: { mode?: string } = {};
+    wordEffectSetting(input, scroll, async () => ({ createWordEffects }),
+      message => { throw Error(message); }, {}, change => Object.assign(saved, change));
     const title = doc.querySelector<HTMLLabelElement>('label[for="word-effects"]')!;
     const group = doc.querySelector("fieldset")!;
     expect(title.nextElementSibling).toBe(group);
@@ -326,10 +329,10 @@ test("the inline selector precedes the switch and each label controls only its o
     const options = group.querySelectorAll("label");
     options[1].click();
     expect(input.checked).toBeTrue();
-    expect(win.localStorage.getItem("word-effect-mode")).toBe("all");
+    expect(saved.mode).toBe("all");
     options[0].click();
     expect(input.checked).toBeTrue();
-    expect(win.localStorage.getItem("word-effect-mode")).toBe("some");
+    expect(saved.mode).toBe("some");
     input.closest("label")!.click();
     expect(input.checked).toBeFalse();
     expect(group.hidden).toBeTrue();
@@ -345,14 +348,14 @@ test("existing users start in Some, can change while loading and retain their ch
     const note = doc.getElementById("word-effects-note")!;
     const modes: string[] = [];
     const deferred = Promise.withResolvers<void>();
-    win.localStorage.setItem("word-effects", "on");
+    const saved: { effects: boolean; mode?: "all" | "some" } = { effects: true };
     const attach = () => wordEffectSetting(input, scroll, async () => {
       await deferred.promise;
       return { createWordEffects(_, mode) {
         modes.push(mode!);
         return { update() {}, reset() {}, setMode(value) { modes.push(value); } };
       }};
-    }, message => { throw Error(message); });
+    }, message => { throw Error(message); }, saved, change => Object.assign(saved, change));
     const prefs = attach();
     expect(some.checked && input.checked).toBeTrue();
     expect(note.textContent).toContain("100");
@@ -366,7 +369,7 @@ test("existing users start in Some, can change while loading and retain their ch
     expect(modes).toEqual(["all", "some"]);
     all.click();
     input.click();
-    expect(win.localStorage.getItem("word-effect-mode")).toBe("all");
+    expect(saved.mode).toBe("all");
     attach();
     expect(input.checked).toBeFalse();
     input.click();
@@ -384,7 +387,7 @@ test("a failed optional download leaves lyrics available and does not retry on e
     let attempts = 0, notices = 0;
     const prefs = wordEffectSetting(input, scroll,
       async () => { attempts++; throw new Error("offline"); },
-      () => { notices++; });
+      () => { notices++; }, {}, () => {});
     input.click();
     await Bun.sleep(0);
     prefs.update(row, [{ text: "rain", ms: 0 }], 0, 4500, 300, false);

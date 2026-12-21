@@ -1019,6 +1019,8 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 }
 .rail-scene {
   --sky-extension: calc(var(--song-bar) - var(--cover-gap));
+  /* Keep the illuminated glass below the lyric scroller, even at full opacity. */
+  isolation: isolate;
   grid-area: 1 / 1;
   margin-top: calc(-1 * var(--song-bar));
   margin-inline: calc(-1 * var(--pad));
@@ -1041,7 +1043,9 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .rail-scene.scenery + #scroll {
   overflow: hidden;
 }
-.rail-scene.scenery + #scroll #lines {
+/* Keep the same layer hidden throughout a lookup. Hiding #scroll instead
+   would expose an opaque #lines while the train-only fade starts. */
+.rail-scene:is(.looking, .instrumental, .scenery) + #scroll #lines {
   pointer-events: none;
   opacity: 0;
 }
@@ -1064,9 +1068,24 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .rail-scene.backdrop::after {
   opacity: 1;
 }
-.rail-scene.looking + #scroll,
-.rail-scene.instrumental + #scroll {
-  opacity: 0;
+.rail-scene .lit-window { display: none; }
+/* A small patch above the veil, still below the scrolling text. */
+.rail-scene.visible.backdrop:not(.plain, .looking) .lit-window {
+  --drawing-height: calc(100% - var(--sky-extension));
+  display: block;
+  position: absolute;
+  z-index: 1;
+  inset: auto;
+  top: calc(var(--sky-extension) + var(--drawing-height) * var(--pane-y));
+  height: calc(var(--drawing-height) * var(--pane-height));
+  border: 0;
+  filter: none;
+  transition: none;
+  mask-image: radial-gradient(ellipse closest-side, #0004 42%, #0005 58%, transparent 93%);
+  pointer-events: none;
+}
+.rail-scene.backdrop:has(.lit-window) + #scroll #lines p:not(.active) {
+  text-shadow: 0 0 2px #0d1015, 0 1px 4px #0d1015;
 }
 .rail-scene:is(.instrumental, .scenery) + #scroll {
   --focus-gutter: var(--pad);
@@ -1160,9 +1179,6 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
   }
   .rail-scene.backdrop::after {
     transition: opacity .42s ease-out;
-  }
-  .rail-scene.backdrop + #scroll {
-    transition: opacity .28s .11s ease-out;
   }
   .rail-scene.scenery + #scroll #lines {
     transition: opacity .18s ease;
@@ -1954,6 +1970,18 @@ textarea::selection {
   @supports (-webkit-touch-callout: none) {
     main {
       padding-top: 0;
+    }
+    /* Keep the same viewport anchor through both halves of an iOS rotation.
+       Only the lyrics should scroll under the opaque status-bar area. */
+    @media (pointer: coarse) {
+      main:has(#player:not([hidden])) {
+        position: fixed;
+        inset: 0;
+        height: auto;
+        margin-block: 0;
+        overflow: hidden;
+        background-color: var(--bg);
+      }
     }
     header {
       position: sticky;

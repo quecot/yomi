@@ -29,7 +29,7 @@ function boundaries(text: string) {
 
 // LRC offsets refer to the untouched UTF-16 string. Do not transfer a
 // boundary through a different word, a reading, or part of a grapheme.
-export function remapMarks(source: Line, row: Line): Line["marks"] {
+export function remapMarks(source: Line, row: Line, lookup = boundaries): Line["marks"] {
   const marks = source.marks;
   if (!marks || !validMarks(marks, source.ms, source.text.length)) return;
   const delta = row.ms - source.ms;
@@ -44,8 +44,8 @@ export function remapMarks(source: Line, row: Line): Line["marks"] {
     }));
   }
   if (typeof Intl.Segmenter !== "function") return;
-  const from = boundaries(source.text);
-  const to = boundaries(row.text);
+  const from = lookup(source.text);
+  const to = lookup(row.text);
   if (!from.key || from.key !== to.key) return;
   const mapped: WordMark[] = [];
   for (const mark of marks) {
@@ -61,4 +61,18 @@ export function remapMarks(source: Line, row: Line): Line["marks"] {
     mapped.push({ at, ms: mark.ms + delta });
   }
   return mapped;
+}
+
+// Each layout owns its cache. Do not retain the lyrics across songs.
+export function createMarkRemapper() {
+  const cache = new Map<string, ReturnType<typeof boundaries>>();
+  function lookup(text: string) {
+    let item = cache.get(text);
+    if (!item) {
+      item = boundaries(text);
+      cache.set(text, item);
+    }
+    return item;
+  }
+  return (source: Line, row: Line) => remapMarks(source, row, lookup);
 }

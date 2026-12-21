@@ -7,7 +7,9 @@ import type { Arrival } from "./passengers/encounter";
 import { carriagePortrait, drawPortrait } from "./passport-portraits";
 import { paperGrain, stampTicket, ticketDetails } from "./passport-ticket";
 import { passportSync } from "./passport-sync";
+import { encounters, passengerNotice, pendingLabel } from "./passenger-notice";
 import {
+  keyOf,
   slot,
   type Encounter,
   type PassportRequest,
@@ -38,6 +40,7 @@ export function passport(
   modal: ReturnType<typeof sheets>,
   reduced: MediaQueryList,
   exchange: (request: PassportRequest) => Promise<PassportDelta>,
+  foldTools: () => void,
 ) {
   const el = (id: string) => document.getElementById(id)!;
   const face = el("passenger-face") as HTMLCanvasElement;
@@ -48,6 +51,12 @@ export function passport(
   today.hidden = true;
   grid.after(today);
   const sync = passportSync(localStorage, exchange, update, passportEdition);
+  const notice = passengerNotice(reduced, (id, variant) => {
+    modal.show("passport");
+    open(id, variant);
+  }, sync);
+  let lastReturn = -Infinity;
+  const concurrent = new Set<string>();
   const known = (id: Passenger, look: number) =>
     sync.tickets.get(slot(id, look));
   const cells = new Map<Passenger, HTMLButtonElement>();
@@ -58,6 +67,7 @@ export function passport(
   let printed: Encounter | undefined | null = null;
   let drawFace: ReturnType<typeof carriagePortrait>;
   let textured = false;
+  let readInSheet = false;
   let midnight: number | undefined;
 
   function visible() {
@@ -72,18 +82,45 @@ export function passport(
       document.hidden
     )
       return 0;
-    return sync.discover(
-      arrival.riders.map((rider) => ({
-        ...rider,
-        paint: arrival.paint,
-        track: song.id,
-        title: song.title.slice(0, 512),
-        artist: song.artist.slice(0, 256),
-        season: arrival.season,
-        at: arrival.at,
-        zone: new Date(arrival.at).getTimezoneOffset(),
-      })),
+    const entries = arrival.riders.map((rider) => ({
+      ...rider,
+      paint: arrival.paint,
+      track: song.id,
+      title: song.title.slice(0, 512),
+      artist: song.artist.slice(0, 256),
+      season: arrival.season,
+      at: arrival.at,
+      zone: new Date(arrival.at).getTimezoneOffset(),
+    }));
+    const { fresh, reunion, blocked } = encounters(
+      entries,
+      sync.tickets,
+      lastReturn,
+      concurrent,
     );
+    for (const entry of entries) concurrent.delete(keyOf(entry));
+    const sides = blocked ? 0 : sync.discover(entries);
+    // Shortcuts belong to these two windows only. On reopening during the
+    // same ride restore the shortcuts, without issuing the tickets again.
+    notice.reminder(entries);
+    // When the initial exchange failed, preserve the offline queue but do
+    // not congratulate the owner on designs we may already know remotely.
+    if (blocked || !sync.loaded()) return sides;
+    const newTickets = fresh.filter(p => notice.pendingHere(p.entry));
+    if (newTickets.length) {
+      foldTools();
+      notice.show(newTickets);
+      return newTickets.reduce(
+        (mask, p) => mask | (p.entry.side === "left" ? 1 : 2),
+        0,
+      );
+    }
+    if (reunion) {
+      lastReturn = arrival.at;
+      notice.shine(reunion);
+      return { id: reunion.id, look: reunion.look, side: reunion.side };
+    }
+    return sides;
   }
 
   function makeCell() {
@@ -138,9 +175,11 @@ export function passport(
       let cell = cells.get(id);
       const variants = designs(id);
       const found = variants.filter((n) => known(id, n));
-      const latest = found.reduce(
-        (a, b) => ((known(id, a)?.at ?? 0) > known(id, b)!.at ? a : b),
-        0,
+      const unread = found.filter(n => sync.unread.has(slot(id, n)));
+      const candidates = unread.length ? unread : found;
+      const latest = candidates.reduce(
+        (a, b) => (known(id, a)!.at > known(id, b)!.at ? a : b),
+        candidates[0] ?? 0,
       );
       if (!cell) {
         cell = makeCell();
@@ -155,8 +194,10 @@ export function passport(
       cell.toggleAttribute("data-today", available);
       if (available) cell.setAttribute("aria-describedby", today.id);
       else cell.removeAttribute("aria-describedby");
-      // The grid keeps the latest known portrait, even on a holiday.
-      cell.onclick = () => open(id, available ? 5 : latest);
+      // Show exactly the pending design that tapping the portrait will open.
+      if (unread.length) cell.dataset.newRide = unread.length > 1 ? String(unread.length) : "";
+      else delete cell.dataset.newRide;
+      cell.onclick = () => open(id, !unread.length && available ? 5 : latest);
       cell.setAttribute(
         "aria-label",
         found.length
@@ -165,7 +206,7 @@ export function passport(
               t("{count} de {total} diseños", {
                 count: found.length,
                 total: variants.length,
-              })
+              }) + (unread.length ? ", " + pendingLabel(unread.length) : "")
           : t("Pasajero {number} por descubrir", { number: number(id) }),
       );
       preview(cell, id, latest, !!found.length);
@@ -191,7 +232,7 @@ export function passport(
       }),
     );
     strip.dataset.count = String(strip.children.length);
-    el("passenger-heading").textContent = t("Pasaporte");
+    el("passenger-heading").textContent = passengerHeading();
     modal.show("passenger");
     detail();
   }
@@ -272,13 +313,24 @@ export function passport(
     }
     animation = requestAnimationFrame(animate);
   }
+  function passengerHeading() {
+    return designs(selected).some(n => known(selected, n))
+      ? portraitName(portraits[selected].name)
+      : t("Pasajero {number}", { number: number(selected) });
+  }
   function detail() {
     const variants = designs(selected);
     const count = variants.filter((n) => known(selected, n)).length;
     const ticket = known(selected, look);
-    const heading = count
-      ? portraitName(portraits[selected].name)
-      : t("Pasajero {number}", { number: number(selected) });
+    if (ticket && visible() === "passenger") {
+      const key = keyOf(ticket);
+      const unread = sync.unread.has(key);
+      if (sync.markRead(key)) {
+        readInSheet ||= unread;
+        notice.reminder();
+      }
+    }
+    const heading = passengerHeading();
     el("passenger-heading").textContent = heading;
     el("sheet-title").textContent = heading;
     el("design-name").textContent = ticket
@@ -293,6 +345,8 @@ export function passport(
     variants.forEach((n, i) => {
       const button = strip.children[i] as HTMLButtonElement;
       const seen = !!known(selected, n);
+      const unread = seen && sync.unread.has(slot(selected, n));
+      button.toggleAttribute("data-new-ride", unread);
       button.toggleAttribute("data-seasonal", n === 5 && !seen);
       if (!seen && n === 5 && n === look)
         button.setAttribute("aria-describedby", "seasonal-hint");
@@ -300,7 +354,7 @@ export function passport(
       button.setAttribute(
         "aria-label",
         seen
-          ? name(selected, n)
+          ? (n ? name(selected, n) : t("Original")) + (unread ? ", " + t("Nuevo diseño") : "")
           : t("Diseño {number} por descubrir", { number: i + 1 }),
       );
       button.setAttribute("aria-pressed", String(n === look));
@@ -314,7 +368,16 @@ export function passport(
   }
 
   function update() {
+    if (!sheet.isConnected) return;
     const page = visible();
+    if (sheet.open) notice.dismiss();
+    else if (readInSheet) {
+      // The sheet has restored focus. Keep the other portrait reachable
+      // while older tickets still have a dot on the folded caret.
+      readInSheet = false;
+      if (!notice.hasPendingHere()) foldTools();
+    }
+    notice.reminder();
     window.clearTimeout(midnight);
     if (page === "passport" || page === "passenger") {
       const now = new Date();
@@ -329,8 +392,8 @@ export function passport(
     if (page === "saved") {
       const summary = el("passport-summary");
       const n = new Set([...sync.tickets.values()].map((t) => t.id)).size;
-      summary.textContent =
-        n || sync.status() === "ready"
+      summary.textContent = sync.unread.size ? pendingLabel(sync.unread.size)
+        : n || sync.status() === "ready"
           ? t("{count} de {total} pasajeros", { count: n, total: cast.length })
           : "";
     } else if (page === "passport") passengerList();
@@ -349,10 +412,20 @@ export function passport(
   document.addEventListener("visibilitychange", update);
   return {
     capture,
+    ready: () => sync.status() !== "loading",
+    dismiss: notice.dismiss,
+    leave: notice.leave,
     resume: sync.resume,
-    receive: sync.receive,
+    receive(delta: PassportDelta) {
+      const unseen =
+        delta.entries?.filter?.((e) => e && !sync.tickets.has(keyOf(e))) ?? [];
+      sync.receive(delta);
+      for (const e of unseen)
+        if (sync.tickets.has(keyOf(e)) && sync.unread.has(keyOf(e))) concurrent.add(keyOf(e));
+    },
     relabel() {
       printed = null;
+      notice.relabel();
       update();
     },
   };

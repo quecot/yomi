@@ -12,13 +12,13 @@ export type IllustratedCue = Cue & { variant: number };
 // directly into a chorus gives it the same cast as playing it from the start.
 export function sequence(
   rows: readonly Line[], duration: number, seed: number, mode: EffectMode = "all", title = "",
+  clock = createWordClock(rows),
 ) {
   const texts = rows.map(row => row.text);
   const language = texts.some(t => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t))
     ? "ja" : texts.length > 1 ? lyricLanguage(texts) : undefined;
   const cursor = new Map<string, number>();
   const cache: IllustratedCue[][] = [];
-  const clock = createWordClock(rows);
   const select = mode === "some" ? featuredCues(rows, duration, language, title, clock)
     : (i: number) => {
       const until = rows[i + 1]?.ms ?? duration;

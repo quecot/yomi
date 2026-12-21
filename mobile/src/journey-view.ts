@@ -1,9 +1,10 @@
 import { t } from "./i18n";
 import { journey } from "./journey";
-import type { Season } from "./daylight";
+import { smooth, type Season } from "./daylight";
 import type { Direction } from "./train-trip";
 import type { Carriage } from "./boarding";
 import type { Stamp } from "./passengers/encounter";
+import { seatWindows } from "./passengers/render";
 import { trainDrag, type Scrubber } from "./train-drag";
 
 type Trip = ReturnType<typeof journey>;
@@ -11,6 +12,54 @@ type Frame = Parameters<Trip["paint"]>;
 export type LyricView = "both" | "plain" | "scenery";
 
 let dismiss: (() => void) | undefined;
+
+// Only the glass comes into focus through the dark, blurred backdrop. Sample
+// the finished drawing so the lights track every lean and season transition.
+function windowLights(scene: HTMLElement, source: HTMLCanvasElement) {
+  const lights = new Map<number, HTMLCanvasElement>();
+  return (frame?: ReturnType<Trip["paint"]>) => {
+    if (!frame) {
+      if (!lights.size) return;
+      for (const pane of lights.values()) pane.remove();
+      lights.clear();
+      return;
+    }
+    const { windows, cue } = frame;
+    const { progress, reunion, sides } = cue;
+    const fade = smooth(progress / 0.18) * smooth((1 - progress) / 0.28);
+    const width = Math.round(62 * windows.a), height = Math.round(52 * windows.d);
+    for (const side of ["left", "right"] as const) {
+      const seat = seatWindows[side];
+      const { bit } = seat;
+      if (reunion ? reunion.side !== side : !(sides & bit)) {
+        lights.get(bit)?.remove();
+        lights.delete(bit);
+        continue;
+      }
+      let pane = lights.get(bit);
+      if (!pane) {
+        pane = document.createElement("canvas");
+        pane.className = "lit-window";
+        pane.setAttribute("aria-hidden", "true");
+        lights.set(bit, pane);
+        scene.append(pane);
+      }
+      const center = windows.transformPoint(seat);
+      const x = center.x - width / 2, y = center.y - height / 2;
+      if (pane.width !== width) pane.width = width;
+      if (pane.height !== height) pane.height = height;
+      const pen = pane.getContext("2d");
+      pen?.drawImage(source, x, y, width, height, 0, 0, width, height);
+      // The canvas can resize between two paints. Project its crop in
+      // relative coordinates so even a parked train keeps its light.
+      pane.style.left = 100 * x / source.width + "%";
+      pane.style.width = 100 * width / source.width + "%";
+      pane.style.setProperty("--pane-y", String(y / source.height));
+      pane.style.setProperty("--pane-height", String(height / source.height));
+      pane.style.opacity = String(fade);
+    }
+  };
+}
 
 // One canvas stays behind the scrolling text for the entire listening session.
 export function journeyView(
@@ -30,6 +79,7 @@ export function journeyView(
   status.textContent = t("Buscando letra");
   for (let i = 0; i < 3; i++) status.append(document.createElement("i"));
   box.append(canvas, status);
+  const light = windowLights(box, canvas);
   scroller.before(box);
 
   let trip: Trip | undefined;
@@ -42,6 +92,7 @@ export function journeyView(
 
   function lyrics(mode: LyricView) {
     gesture?.reset();
+    light();
     plain = mode === "plain";
     backdrop = mode !== "scenery";
     box.classList.toggle("plain", plain);
@@ -75,6 +126,7 @@ export function journeyView(
     },
     search(id: string, season?: Season) {
       gesture?.reset();
+      light();
       window.clearTimeout(delay);
       box.classList.remove("instrumental", "scenery");
       box.classList.add("looking");
@@ -124,10 +176,14 @@ export function journeyView(
         if (now < nextPaint) return;
         nextPaint = now + 55;
       }
-      trip?.paint(...frame);
+      const notice = trip?.paint(...frame);
+      // Match the thumbnail's frame rate while the glass is in focus.
+      if (notice && !reduced.matches) nextPaint = 0;
+      light(notice);
     },
     dispose(fade: boolean) {
       gesture?.dispose();
+      light();
       window.clearTimeout(delay);
       trip?.dispose();
       status.setAttribute("aria-hidden", "true");

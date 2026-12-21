@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { board, validTicket, type Carriage } from "./src/boarding";
 import { randomFrom } from "./src/ink";
 import { trainSession } from "./train-session";
+import { celebrations, costume } from "./src/passengers/calendar";
 
 const hour = 3_600_000;
 const key = "train-session:v1";
@@ -143,4 +144,72 @@ test("clearing the session discards persisted and in-memory draws only", () => {
   expect(session.forTrack("a", 2)).not.toBe(before);
   trainSession(store).clear();
   expect([...data]).toEqual([["other", 123]]);
+});
+
+test("skips reuse the first passengers until one minute after discovery, even across restarts", () => {
+  const { store } = memory();
+  const start = Date.UTC(2026, 3, 10);
+  let reads = 0;
+  const session = trainSession(store, randomFrom(88), () => {
+    reads++;
+    return [];
+  });
+  const first = session.forTrack("a", start);
+  const skipped = session.forTrack("b", start + 350);
+  expect(skipped.left).toEqual(first.left);
+  expect(skipped.right).toEqual(first.right);
+  const at = start + 3000;
+  const history = [first.left, first.right].map((p) => ({ ...p, at, zone: 0 }));
+  session.stamped(history);
+  let last = skipped;
+  for (const ms of [10, 1000, 10_000, 40_000, 59_999]) {
+    const car = session.forTrack("next-" + ms, at + ms);
+    expect(validTicket(car)).toBeTrue();
+    expect([car.left, car.right]).toContainEqual(first.left);
+    expect([car.left, car.right]).toContainEqual(first.right);
+    expect(last.paint).not.toBe(car.paint);
+    last = car;
+  }
+  expect(reads).toBe(1);
+  const restored = trainSession(store, randomFrom(132), () => history);
+  expect(restored.forTrack("next-59999", at + 60_000)).toEqual(last);
+  expectFresh(restored.forTrack("after", at + 60_001), last);
+  expectFresh(session.forTrack("after", at + 60_000), last);
+});
+
+test("a cold train and replays only use known outfits during the cooldown", () => {
+  const { store } = memory();
+  const at = Date.UTC(2026, 3, 10);
+  const unseen = trainSession(store, randomFrom(2));
+  unseen.forTrack("replay", at - 2);
+  unseen.forTrack("other", at - 1);
+  const known = [
+    { id: "cat", look: 2, at, zone: 0 },
+    { id: "kappa", look: 3, at, zone: 0 },
+    { id: "rabbit", look: 5, at: at - hour, zone: 0 },
+    { id: "fox", look: 5, at: at + 72 * hour, zone: 0 },
+  ] as const;
+  const session = trainSession(store, randomFrom(42), () => [...known]);
+  for (const id of ["replay", "other", "later"]) {
+    const car = session.forTrack(id, at + 1000);
+    expect(validTicket(car)).toBeTrue();
+    expect([car.left, car.right]).toContainEqual({ id: "cat", look: 2 });
+    expect([car.left, car.right]).toContainEqual({ id: "kappa", look: 3 });
+  }
+});
+
+test("known festive seats respect the local calendar and never reveal an unseen ordinary outfit", () => {
+  const { store } = memory();
+  const at = Date.UTC(2026, 11, 19, 16);
+  const session = trainSession(store, randomFrom(42), () => [
+    { id: "cat", look: 0, at, zone: -540 },
+    { id: "kappa", look: 5, at, zone: -540 },
+    { id: "kappa", look: 4, at: at - hour, zone: -540 },
+  ]);
+  const days = celebrations(new Date(2026, 11, 20));
+  const train = session.forTrack("first", at + 1500);
+  const kappa = [train.left, train.right].find((p) => p.id === "kappa")!;
+  expect(validTicket(train)).toBeTrue();
+  expect(costume(kappa, days)).toBe(5);
+  expect(kappa.look).toBe(1);
 });

@@ -10,6 +10,7 @@ export type Passenger = keyof typeof roster;
 // resolved from the local date at display time, never stored in the draw.
 export type Look = 0 | 1 | 2 | 3 | 4;
 export type Rider = { id: Passenger; look: Look };
+export const encounterInterval = 60_000;
 
 export const rare = [
   "kappa",

@@ -131,11 +131,11 @@ export function planSeasons(
   rows: readonly Line[],
   timed: boolean,
   duration?: number,
+  clock?: WordClock,
 ): SeasonPlan {
   const base = infer(title);
   if (timed) {
     const cues = new Map<number, { season: Season; row: number; at: number } | null>();
-    let clock: WordClock | undefined;
     for (const [i, row] of rows.entries()) {
       const text = clean(row.text);
       const until = rows[i + 1]?.ms ?? duration ?? row.marks?.at(-1)?.ms ?? row.ms;

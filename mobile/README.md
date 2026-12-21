@@ -53,7 +53,7 @@ To disable guest sign-in, run `bunx wrangler secret delete GUEST_PASSWORD`. Chan
 
 Yomi follows your device’s language preferences. Under **Settings → Language**, choose one of 11 options for this device (Brazilian Portuguese, Catalan, English, French, German, Italian, Japanese, Korean, Spanish, Simplified Chinese or Traditional Chinese).
 
-On a wide desktop window or a phone in landscape, the player sits beside the lyrics and the toolbar stays open. Use the view button next to **あ** to switch between lyrics with scenery, plain lyrics and the full train scene. In the full scene, playback controls move to the bottom.
+On a phone in landscape, the cover, title and artist stay in the header. Lyrics fill the width and grow when you hide the controls. On a wide desktop window, the player sits beside the lyrics and moves to the bottom for the full train scene. Both layouts keep the toolbar open. Use the view button next to **あ** to switch between lyrics with scenery, plain lyrics and the full train scene.
 
 | Gesture | Result |
 | --- | --- |
@@ -63,33 +63,38 @@ On a wide desktop window or a phone in landscape, the player sits beside the lyr
 | Scroll, then tap **Back to line** | Read ahead, then resume following playback. |
 | Tap or drag the progress bar | Preview the time and seek on release. |
 | Drag the train left or right while lyrics are hidden | Preview the time and release to seek. This also works on instrumental tracks. |
-| Drag the controls down or swipe up from the bottom edge | Hide or restore playback controls. A tap on the handle only reveals the hint. |
+| Drag the controls down or swipe up from the bottom edge | On phones, hide or restore playback controls. Tapping the handle only reveals the hint. |
 | Open the header arrow | Find the library, search, bookmark, reading toggle and settings. |
-| Open **Library → Passport** | Tap a passenger to see their outfits and the song you first heard them on. |
+| Press **Space** while following the lyrics | Pause or resume Spotify playback. |
+| Open **Library → Passports** | Tap a passenger to see their outfits and the song you first heard them on. |
 
 The default view shows lyrics over a dim landscape. Yomi remembers your chosen view on this device across songs, including the full train scene. Switching views leaves your saved lyrics and instrumental flag untouched.
 
 In **Settings → Season**, choose a season for the current song or return to automatic detection. The title and lyrics can set the season. If the song names several seasons, each transition starts on the word itself, even midway through a line. The scene follows the same word timings as the highlight, including estimates when only line times are available. Without a seasonal clue, Yomi uses the local date.
 
-The same song gets the same train, seats and passengers on all connected devices. Seasonal outfits follow the local calendar. In **Passport**, a lime calendar marks limited-time outfits available today. Tap a marked passenger to see the outfit or a silhouette with a clue and the event dates. Each ticket remembers the train color from the first encounter. Older tickets without a recorded color use classic red.
+The same song gets the same train, seats and passengers on all connected devices. When you spot a new passenger or outfit, tap the ticket to open it. If two arrive together, tap either half. On phones, the arrow keeps a dot until you’ve seen all your new tickets. Open it for this song’s passengers or go to **Library → Passports** for earlier ones. Reading a ticket clears its dot across devices.
+
+Seasonal outfits follow the local calendar. A lime calendar marks limited-time outfits available today. Tap a marked passenger to see the outfit or a silhouette with a clue and the event dates. Each ticket remembers the train color from the first encounter. Older tickets without a recorded color use classic red.
 
 ## Lyrics and timing
 
+Your profile syncs the lyric version and timing offset for each song. Furigana, katakana, lyric effects and their frequency also follow you across devices. Each device keeps its own layout.
+
 - **Save a song.** Use the bookmark to keep the displayed version. To add missing lyrics, paste text or a timestamped YouTube transcript, or import a TXT or LRC file. **Save and use** links the lyrics to the current recording. **Library** keeps previous versions.
 - **Fix the timing.** Keep any timestamps you have. Yomi fills gaps from a compatible timed version when available and estimates the rest. **Approximate** flags estimated line times. To mark lines yourself, choose **Settings → Sync lyrics → Mark lines as you listen**, tap **Mark now** at each entrance, then apply and save.
-- **Follow each word.** Yomi uses word and syllable timestamps when available. On reliably synced lines, it may estimate missing word starts for the animation. These estimates leave the saved timestamps intact.
+- **Follow each word.** Yomi uses published word and syllable times first. It can borrow the timing of matching words from another chorus when the rhythm agrees. Japanese readings, including your corrections, help estimate how long each sound lasts. If a pause or held note makes the timing uncertain, the whole line lights up. Estimates stay in memory and leave saved timestamps intact.
 - **Mark instrumental tracks.** **Mark as “No lyrics”** saves the choice for that recording across devices. You can reverse it later.
 - **Read along.** The **あ** control toggles furigana. The first Japanese song loads the bundled dictionary, about 23 MiB, into a worker on your device. Enable **Katakana for other languages** for Spanish, Catalan and English. Unusual pronunciations may need correction.
 - **Correct a reading.** When you open the updated app, it imports older corrections from that device. An existing shared correction or reset takes priority. If the connection drops, Yomi keeps your edit on the device and retries when it reconnects.
-- **Animate words.** Turn on **Settings → Lyric effects** for illustrations in Japanese, Spanish, Catalan and English. **Some** starts with 100 selected concepts, favors words from the song title and leaves at least seven seconds between drawings. **All** uses all 500 concepts at the original pace. Effects are off by default and each device remembers your choice. Each concept has two to five illustrations. Seeking back restores the same drawing. With Reduce Motion enabled, drawings stay still.
+- **Animate words.** Turn on **Settings → Lyric effects** for illustrations in Japanese, Spanish, Catalan and English. **Some** starts with 100 selected concepts, favors words from the song title and leaves at least seven seconds between drawings. **All** uses all 500 concepts at the original pace. Effects are off by default. Each concept has two to five illustrations. Seeking back restores the same drawing. With Reduce Motion enabled, drawings stay still.
 
 ## Data and licenses
 
 - **Spotify** supplies playback state and receives controls. Each profile has its own Cloudflare Durable Object for Spotify authorization, saved lyrics, timing data and track preferences. It shares playback updates over WebSockets while Yomi is open. Local playback clocks fill the gaps between Spotify requests.
 - **Trains** use the existing playback connection. The Worker remembers up to 128 recent Spotify track IDs and their train assignments. After two hours of inactivity, it starts a fresh session while retaining the current train. Disconnecting Spotify clears this history.
-- **Passport** saves one ticket per passenger design when the train is visible during playback. The private Worker keeps the first song’s ID, title, artist, time, local offset, season, seat and train color. Devices queue unsent tickets locally and sync them on reconnect. Holiday designs stay in the collection after the event. Self-hosters can start a separate collection by assigning a new positive integer to `vars.PASSPORT_EDITION` in their private `wrangler.jsonc` and rebuilding. Keeping the same number preserves progress. The original collection uses edition zero.
+- **Passports** hold one ticket per passenger design you spot while the train is visible during playback. The private Worker keeps the first song’s ID, title, artist, time, local offset, season, seat, train color and whether you’ve opened the ticket. Devices queue discoveries and reads locally and sync them on reconnect. Holiday designs stay in the collection after the event. Self-hosters can start a separate collection by assigning a new positive integer to `vars.PASSPORT_EDITION` in their private `wrangler.jsonc` and rebuilding. Keeping the same number preserves progress. The original collection uses edition zero.
 - **Reading corrections** sync through the same private Worker. Each correction identifies the recording or saved text, the verse and the word within it. Yomi keeps a local copy, along with display preferences and timing offsets. Signing out ends this browser’s session and keeps the library.
-- **Lyric lookup** starts with your linked version. The Worker can send track metadata to [LRCLIB](https://lrclib.net/docs), Lyrics.ovh, Bandcamp and Cançons i lletres. ReccoBeats can receive the track ID for a tempo lookup.
+- **Lyric lookup** tries the LRCLIB version you picked by ID. If it is unavailable, Yomi falls back to your linked lyrics or the usual search. Saving lyrics for the song makes them the active version. The Worker can send track metadata to [LRCLIB](https://lrclib.net/docs), Lyrics.ovh, Bandcamp and Cançons i lletres. ReccoBeats can receive the track ID for a tempo lookup.
 - **Timing lookup** compares lines with published timings from LRCLIB and KuGou. When needed, the Worker can look for a matching public recording on Bandcamp or Internet Archive and submit that reference to [Whisper on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/). It never records your microphone or captures Spotify audio. The alignment queue temporarily holds lyric text. Yomi caches timings and a fingerprint, and discards reference audio and transcripts.
 - **Usage limits** cap audio alignment at 10 minutes per track and 60 minutes per UTC day across both profiles. Published timings remain available when this cap is reached. Check [Workers AI usage](https://developers.cloudflare.com/workers-ai/platform/pricing/) for your account.
 - **Notices** ship in `dist/THIRD_PARTY_NOTICES.txt`, including Kuromoji, IPADIC, doublearray, fflate and the CMU Pronouncing Dictionary. Use lyrics and recordings you have permission to use.

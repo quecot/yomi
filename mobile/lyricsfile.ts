@@ -34,7 +34,9 @@ function timeField(row: string, name: "start_ms" | "end_ms") {
   return /^\d{1,7}$/.test(value) ? Number(value) : NaN;
 }
 
-function timedLine(rows: string[]): Line | undefined {
+type TimedLine = Line & { lastStart: number };
+
+function timedLine(rows: string[]): TimedLine | undefined {
   const text = textField(rows[0]);
   const ms = timeField(rows[1], "start_ms");
   const end = timeField(rows[2], "end_ms");
@@ -45,7 +47,17 @@ function timedLine(rows: string[]): Line | undefined {
   for (let i = 4; i < rows.length;) {
     const word = textField(rows[i++])?.trim();
     const start = timeField(rows[i++], "start_ms");
-    if (!word || !(start >= ms && start < end)) return;
+    // Some exports put the last word's onset in the line's end_ms field.
+    // Accept it only as the final onset, with another word already present.
+    if (!word || !(start >= ms && start <= end)) return;
+    if (
+      start === end &&
+      (!marks.length ||
+        i !== rows.length ||
+        !/[\p{L}\p{N}]/u.test(word) ||
+        !/[\p{L}\p{N}]/u.test(text.slice(0, at)))
+    )
+      return;
     if (wordEnd !== undefined) {
       if (wordEnd > start) return;
       if (wordEnd < start) marks.push({ at, ms: wordEnd });
@@ -60,8 +72,10 @@ function timedLine(rows: string[]): Line | undefined {
     if (wordEnd !== undefined && !(wordEnd > start && wordEnd <= end)) return;
   }
   if (text.slice(at).trim() || !marks.length) return;
-  marks.push({ at, ms: wordEnd ?? end });
-  if (validMarks(marks, ms, text.length, end)) return { text, ms, marks };
+  const lastStart = marks.at(-1)!.ms;
+  if (lastStart < end) marks.push({ at, ms: wordEnd ?? end });
+  if (validMarks(marks, ms, text.length, end))
+    return { text, ms, marks, lastStart };
 }
 
 function* timedLines(file: string) {
@@ -105,7 +119,7 @@ export function withWordSync(lrc: string, file: unknown) {
   }
 
   const tolerance = 750;
-  const proposed = new Map<number, Line | null>();
+  const proposed = new Map<number, TimedLine | null>();
   let last = -1,
     measured = 0;
   for (const line of timedLines(file)) {
@@ -115,7 +129,7 @@ export function withWordSync(lrc: string, file: unknown) {
     const end = active(lines, line.ms + tolerance - 1);
     // Skip dense/overlapping vocal tracks. Bound the work per verse.
     if (end - first > 5) continue;
-    let match: { index: number; row: Line } | undefined;
+    let match: { index: number; row: TimedLine } | undefined;
     for (let i = first; i <= end; i++) {
       const row = lines[i];
       if (row.marks || !row.text.trim() || row.text.length > 600) continue;
@@ -126,7 +140,10 @@ export function withWordSync(lrc: string, file: unknown) {
         match = undefined;
         break;
       }
-      match = { index: i, row: { ...target, marks } };
+      match = {
+        index: i,
+        row: { ...target, marks, lastStart: line.lastStart },
+      };
     }
     if (!match || match.index < last) continue;
     last = match.index;
@@ -153,7 +170,8 @@ export function withWordSync(lrc: string, file: unknown) {
     )
       continue;
     const marks = candidate.marks;
-    if (marks.at(-2)!.ms >= until) continue;
+    // A release may overlap the next verse. An onset never may.
+    if (candidate.lastStart >= until) continue;
     if (marks.at(-1)!.ms > until) marks.pop();
     if (!validMarks(marks, candidate.ms, row.text.length, until)) continue;
     parts[row.part] = encode([candidate]);

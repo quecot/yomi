@@ -182,6 +182,10 @@ export function playbackDrawer(
   finish();
   if (!expanded) hint();
   return {
+    reorient() {
+      reset();
+      if (!expanded) hint();
+    },
     relabel: reflect,
     get moving() {
       return footer.hasAttribute("data-moving");

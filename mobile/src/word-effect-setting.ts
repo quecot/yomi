@@ -1,4 +1,4 @@
-import { profileKey } from "./profile";
+import type { WordClock } from "./word-clock";
 import { t } from "./i18n";
 import type { createWordEffects } from "./word-effects";
 import type { EffectMode } from "./word-effects/sequence";
@@ -6,6 +6,7 @@ import type { Line } from "./timing";
 
 type Player = ReturnType<typeof createWordEffects>;
 type Library = { createWordEffects: typeof createWordEffects };
+type Settings = { effects?: boolean; mode?: EffectMode };
 
 // Keep the artwork, the dictionary and even the canvas out of the default
 // path. A late download may initialize a player but never redraw an old line.
@@ -14,28 +15,28 @@ export function wordEffectSetting(
   scroller: HTMLElement,
   load: () => Promise<Library>,
   notify: (text: string) => void,
+  initial: Settings,
+  save: (change: Settings) => void,
 ) {
-  const key = profileKey("word-effects");
-  const modeKey = profileKey("word-effect-mode");
   const doc = input.ownerDocument;
-  const storage = doc.defaultView!.localStorage;
   const options = doc.getElementById("word-effect-modes") as HTMLFieldSetElement;
   const note = doc.getElementById("word-effects-note")!;
-  let mode: EffectMode = storage.getItem(modeKey) === "all" ? "all" : "some";
-  input.checked = storage.getItem(key) === "on";
+  let mode = initial.mode ?? "some";
+  input.checked = initial.effects ?? false;
   let player: Player | undefined;
   let loading = false;
   function showMode() {
     options.hidden = options.disabled = !input.checked;
+    for (const radio of options.querySelectorAll("input"))
+      radio.checked = radio.value === mode;
     note.textContent = !input.checked ? t("Algunas palabras se animan al sonar")
       : t("{count} palabras clave", { count: mode === "some" ? 100 : 500 });
   }
   for (const radio of options.querySelectorAll("input")) {
-    radio.checked = radio.value === mode;
     radio.onchange = () => {
       if (!input.checked || !radio.checked) return;
       mode = radio.value === "all" ? "all" : "some";
-      storage.setItem(modeKey, mode);
+      save({ mode });
       player?.setMode(mode);
       showMode();
     };
@@ -62,13 +63,21 @@ export function wordEffectSetting(
       loading = false;
     }
   }
-  input.onchange = () => {
-    storage.setItem(key, input.checked ? "on" : "off");
+  function apply(settings: Settings) {
+    if (settings.mode && mode !== settings.mode) {
+      mode = settings.mode;
+      player?.setMode(mode);
+    }
+    input.checked = settings.effects ?? input.checked;
     showMode();
     if (!input.checked) {
       reset();
       player = undefined;
     } else if (!loading && !player) void prepare();
+  }
+  input.onchange = () => {
+    save({ effects: input.checked });
+    apply({ effects: input.checked });
   };
   function update(
     row: Element | undefined,
@@ -79,6 +88,7 @@ export function wordEffectSetting(
     reduced: boolean,
     play = 0,
     title = "",
+    clock?: WordClock,
   ) {
     if (!input.checked) return;
     if (!player) {
@@ -86,11 +96,11 @@ export function wordEffectSetting(
       return;
     }
     try {
-      player.update(row, rows, index, duration, ms, reduced, play, title);
+      player.update(row, rows, index, duration, ms, reduced, play, title, clock);
     } catch {
       // A missing browser capability must never interrupt playback or seeking.
       unavailable();
     }
   }
-  return { reset, update, relabel: showMode };
+  return { reset, update, apply, relabel: showMode };
 }

@@ -181,6 +181,7 @@ function journeyCanvas() {
         canvas: el,
         createLinearGradient: () => gradient,
         createRadialGradient: () => gradient,
+        getTransform: () => ({ a: 1, d: 1 }),
         drawImage(_src: unknown, x: number, y: number, w: number, h: number) {
           if (primary && x === 0 && y === 0 && w >= 399 && h >= 500) paints++;
         },
@@ -274,6 +275,38 @@ test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work"
     expect([wide.width, wide.height]).toEqual([1920, 1080]);
     panorama.dispose();
   } finally {
+    view.restore();
+  }
+});
+
+test("the same returning rider lights the backing train and only gets a seal in the full scene", () => {
+  const view = journeyCanvas();
+  view.doc.hidden = false;
+  const id = "t".repeat(22);
+  const rider = { id: "kappa", look: 3, side: "right" } as const;
+  let now = 1000, visits = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  const scene = journey(view.canvas(true), id, undefined, "spring", () => {
+    visits++;
+    return rider;
+  });
+  try {
+    scene.confirm(id, undefined, "spring");
+    scene.adopt(id, { left: { id: "cat", look: 0 }, right: rider, paint: 0, coat: 0 });
+    const tick = (full = false) => {
+      now += 100;
+      return scene.paint(60000 + now, 180000, false, true, false, false, "spring", true, full);
+    };
+    for (let i = 0; i < 9; i++) expect(tick()).toBeUndefined();
+    expect(tick()?.cue).toMatchObject({ sides: 0, reunion: rider, backdrop: true });
+    expect(tick(true)).toBeUndefined();
+    expect(tick()?.cue.reunion).toEqual(rider);
+    for (let i = 0; i < 18; i++) tick();
+    expect(tick()).toBeUndefined();
+    expect(visits).toBe(1);
+  } finally {
+    scene.dispose();
+    clock.mockRestore();
     view.restore();
   }
 });
@@ -382,9 +415,9 @@ test("a quick play during braking keeps moving forward and seeking takes priorit
   const mid = motion(1250, 500, true);
   expect(mid.ms).toBeGreaterThan(1250);
   expect(motion(1260, 510, true).ms).toBeGreaterThan(mid.ms);
-  expect(motion(71500, 540, false, true)).toEqual({ ms: 71500, lean: 0 });
-  expect(motion(71500, 570, false)).toEqual({ ms: 71500, lean: 0 });
-  expect(motion(0, 600, true)).toEqual({ ms: 0, lean: 0 });
+  expect(motion(71500, 540, false, true)).toEqual({ ms: 71500, lean: 0, elapsed: 0, corrected: false });
+  expect(motion(71500, 570, false)).toEqual({ ms: 71500, lean: 0, elapsed: 0, corrected: false });
+  expect(motion(0, 600, true)).toEqual({ ms: 0, lean: 0, elapsed: 0, corrected: true });
 });
 
 test("the worker sends only a public track ID and caches exact matches and misses", async () => {

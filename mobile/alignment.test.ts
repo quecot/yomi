@@ -74,12 +74,31 @@ test("a missing phrase stays approximate between recognized verses", () => {
   words[1] = "ZZZZZZZ";
   const cues = fromAudio(track, transcript(words))!;
   expect(cues.matched).toBe(5);
+  expect(cues.unmatched).toEqual([1]);
   expect(cues.starts[1]).toBeGreaterThan(2000);
   expect(cues.starts[1]).toBeLessThan(8000);
   expect(plan(lines.join("\n"), 60000, "", { timing: cues }).estimated).toBe(
     true,
   );
   expect(fromLrc(track, "[00:01]Nonsense\n[00:11]Un camí verd")).toBeNull();
+});
+test("partial reference clocks carry only the missing indices, including across inserted rests", () => {
+  const words = [...lines];
+  words[2] = "another phrase";
+  const timed = words.map((word, i) => "[00:" + String(starts[i]).padStart(2, "0") + "]" + word);
+  timed.splice(3, 0, "[00:15]");
+  const timing = fromLrc(track, timed.join("\n"))!;
+  expect(timing.unmatched).toEqual([2]);
+  const play = (clock: typeof timing) => plan(lines.join("\n"), track.duration, "", { timing: clock });
+  expect(play(timing).rows.map(row => !!row.estimated))
+    .toEqual([false, false, true, false, false, false, false]);
+  // Legacy partial clocks only carried a count. Their real word marks
+  // still work, but a guessed boundary is never treated as authoritative.
+  const legacy = play({ ...timing, unmatched: undefined });
+  expect(legacy.rows.filter(row => row.text).every(row => row.estimated)).toBeTrue();
+  for (const unmatched of [[], [6], [-1], [1.5], [2, 2]])
+    expect(validTiming({ ...timing, unmatched }, 6, track.duration)).toBeFalse();
+  expect(validTiming({ ...timing, matched: 4, unmatched: [3, 2] }, 6, track.duration)).toBeFalse();
 });
 test("only fully matched audio words and measured reprises carry internal marks", () => {
   const t = transcript(

@@ -1,4 +1,4 @@
-import type { Passenger, Rider, Look } from "./catalogue";
+import type { Passenger, Rider, Look } from "../boarding";
 
 // Local civil dates, independent of the weather/season chosen for a song.
 // MMDD comparisons include both endpoints. A pair of dates may share a

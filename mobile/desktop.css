@@ -219,6 +219,9 @@
   .rail-scene.backdrop canvas {
     filter: blur(2px);
   }
+  .rail-scene.visible.backdrop:not(.plain, .looking) .lit-window {
+    mask-image: radial-gradient(ellipse closest-side, #0007 42%, #0008 58%, transparent 93%);
+  }
   .rail-scene.visible:not(.backdrop)::before {
     content: "";
     position: absolute;
@@ -374,41 +377,92 @@
     #transport svg { width: 25px; height: 25px; }
   }
 
-  /* A landscape phone has room for both columns, but little vertical space.
-     Keep the toolbar and deck inside the notch. The panorama stays full bleed. */
+  /* In landscape the lyrics span the phone. Keep the song in the header. */
   @media (pointer: coarse) {
     main {
       --pad: max(clamp(16px, 3.6vw, 44px), env(safe-area-inset-left), env(safe-area-inset-right));
       --top-bar: clamp(50px, 14dvh, 66px);
+      --landscape-top: env(safe-area-inset-top);
       --foot: max(8px, env(safe-area-inset-bottom));
-      --room: calc(100dvh - env(safe-area-inset-top) - var(--top-bar) - var(--foot));
-      --deck: clamp(216px, 37%, 340px);
-      --sleeve-size: clamp(64px, min(29vw, var(--room) - 192px), 250px);
       max-width: none;
-      padding: env(safe-area-inset-top) var(--pad) var(--foot);
+      padding: var(--landscape-top) var(--pad) var(--foot);
     }
     header {
       margin: 0;
       padding: 0;
+    }
+    /* On iPhone the camera moves to the side. A standalone resume can
+       leave the portrait status-bar inset or an old sticky offset behind. */
+    @media (display-mode: standalone) {
+      @supports (-webkit-touch-callout: none) {
+        main:has(#player:not([hidden])) {
+          --landscape-top: 0px;
+          max-height: var(--visible-height, 100dvh);
+        }
+        main:has(#player:not([hidden])) header {
+          position: relative;
+          top: auto;
+          box-sizing: border-box;
+        }
+      }
     }
     .brand { gap: 8px; font-size: 23px; }
     .brand img { width: 29px; height: 29px; border-radius: 9px; }
     nav { margin: 0; }
     #tools { gap: clamp(1px, 1vw - 4px, 10px); }
     #tools button { min-height: 44px; }
-    #player {
+    header #song {
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+      margin-inline-end: 14px;
+    }
+    header #spotify, header #song > .sleeve {
+      width: 44px;
+      height: 44px;
+      border-radius: 9px;
+      flex: none;
+      box-shadow: 0 3px 12px #0004;
+    }
+    header #spotify::before { display: none; }
+    header #song h1 { font-size: 17px; display: block; white-space: nowrap; }
+    header #song #artist { margin-top: 1px; font-size: 13px; }
+    /* Share the same footer in the lyric, instrumental and scenery views. */
+    #player:has(#playback) {
       width: 100%;
       padding-bottom: 0;
-      column-gap: clamp(18px, 5vw, 76px);
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) auto;
+      #scroll {
+        grid-area: 1 / 1 / 2 / -1;
+        container-type: size;
+        mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent);
+      }
+      footer { grid-area: 2 / 1 / 3 / -1; margin: 0; }
+      #playback {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "progress buttons"
+          "times    buttons";
+        column-gap: clamp(14px, 2.6vw, 32px);
+        align-items: center;
+      }
+      #progress { grid-area: progress; margin-top: 0; }
+      #progress:not([data-scrubbing]) {
+        &::before, #bar { top: 29px; height: 6px; }
+      }
+      #progress::after { width: 11px; height: 11px; }
+      #transport, #listen { grid-area: buttons; margin: 0; }
+      #transport { gap: clamp(2px, 1.4vw - 5px, 14px); }
+      .controls { grid-area: times; min-height: 16px; font-size: 12px; }
+      #playback:has(#listen:not([hidden])) .controls { grid-row: 1 / -1; }
     }
-    #song { gap: 8px; }
-    #spotify, #song > .sleeve { border-radius: 12px; flex: none; }
-    #song h1 { font-size: 17px; -webkit-line-clamp: 1; }
-    #song #artist { margin-top: 2px; font-size: 14px; }
-    #player > footer { margin-top: 0; }
-    .progress { margin-top: 0; }
-    .controls { font-size: 12px; }
-    #playback .controls button { min-height: 44px; }
+    #playback .controls button {
+      min-height: 44px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
     #source {
       padding-inline: 5px;
       white-space: normal;
@@ -420,51 +474,26 @@
     }
     #follow { padding-inline: 4px; gap: 4px; font-size: 13px; line-height: 1.2; }
     #follow svg { flex: none; }
-    #transport { gap: clamp(12px, 2.4vw, 28px); margin: 0 auto; }
     #transport button { width: 44px; height: 44px; min-height: 44px; }
     #transport #play { width: 48px; height: 48px; }
-    #player:has(#listen:not([hidden])) {
-      --sleeve-size: min(29vw, var(--room) - 176px, 250px);
+    #listen { min-height: 48px; padding-inline: 6px; }
+    #lines { font-size: clamp(21px, min(4.4vw, 8.5dvh), 48px); }
+    /* Size the verses to the actual space left by the drawer. Let long
+       lyrics wrap, keeping the previous and next line around short ones. */
+    @supports (height: 1cqh) and (height: 1lh) {
+      #lines { font-size: clamp(22px, min(5.15cqw, 12cqh), 52px); }
+      #lines > p[role="button"] {
+        padding-block: max(.16em, calc(100cqh / 6 - .5lh));
+      }
     }
-    #listen { margin-top: 0; min-height: 48px; }
-    #lines { font-size: clamp(19px, min(3.3vw, 6.4dvh), 32px); }
     #lines p[role="button"] { min-height: 44px; }
     #lines:has(.empty) { padding-block: 4dvh; }
     #lines .empty :is(.wide, .primary) { min-height: 44px; }
 
-    /* Short screens keep the title next to the cover. */
-    @media (max-height: 355px) {
-      #song {
-        --sleeve-size: min(14vw, 25dvh);
-        flex-direction: row;
-        align-items: center;
-        gap: 12px;
-      }
-      #song h1 { -webkit-line-clamp: 2; }
-    }
-    @media (min-height: 440px) {
-      #player { --sleeve-size: min(29vw, var(--room) - 218px, 250px); }
-      #song h1 { font-size: 19px; -webkit-line-clamp: 2; }
-    }
-
-    /* Keep all of the carriage above the transport, even at 320 pt high.
-       In this view the row below the slider contains just two timestamps. */
-    #player:has(.rail-scene:is(.scenery, .instrumental, .looking:not(.backdrop))) {
-      grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
-      padding-bottom: 0;
-      column-gap: 3vw;
-      #song { gap: 9px; }
-      #spotify, #song > .sleeve { width: 44px; height: 44px; border-radius: 9px; }
-      #song h1 { font-size: 16px; }
-      #song #artist { font-size: 13px; }
-      #playback { column-gap: clamp(10px, 2.6vw, 36px); }
-      #transport { gap: clamp(2px, 1.4vw - 5px, 14px); }
-      .controls { min-height: 16px; }
-      .rail-status {
-        top: calc(env(safe-area-inset-top) + var(--top-bar) + 2dvh);
-        bottom: auto;
-        padding: 0;
-      }
+    .rail-status {
+      top: calc(var(--landscape-top) + var(--top-bar) + 2dvh);
+      bottom: auto;
+      padding: 0;
     }
 
     #welcome.intro, .intro:has(#pass) {
@@ -502,6 +531,25 @@
     #panels {
       padding-block: clamp(0px, var(--extra), 8px) clamp(2px, var(--extra), max(22px, env(safe-area-inset-bottom)));
       scroll-padding-block: clamp(0px, var(--extra), 10px);
+    }
+    #sheet[data-page="passenger"] {
+      width: min(704px, 94vw);
+      --pad: clamp(14px, 6vw - 18px, 28px);
+      #panels {
+        padding-bottom: max(env(safe-area-inset-bottom), clamp(12px, 25dvh - 68px, 28px));
+      }
+      #passenger {
+        display: grid;
+        align-items: center;
+        /* Reserve six 44px buttons and five gaps for the largest sets. */
+        grid-template-columns: minmax(0, .85fr) minmax(min(289px, 65%), 1.15fr);
+        gap: clamp(12px, 4vw - 8px, 24px);
+      }
+      #passenger-face { width: min(100%, 65dvh); margin-bottom: 12px; }
+      #design-name { font-size: clamp(17px, 3.2vw, 21px); overflow-wrap: anywhere; }
+      #designs { margin: 0 auto clamp(8px, 15dvh - 40px, 16px); }
+      #first-trip { container-type: inline-size; }
+      #rail-ticket, #blank-ticket { min-height: min(122px, 34dvh); }
     }
     #sheet[data-page="entry"] #save #body {
       min-height: 44px;

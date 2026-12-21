@@ -4,7 +4,7 @@ import { lyricTap } from "./src/lyric-tap";
 import { createScrubber } from "./src/scrub";
 import { trainDrag } from "./src/train-drag";
 import { trainTrip } from "./src/train-trip";
-import { trainPosition } from "./src/daylight";
+import { cruise, trainPosition } from "./src/daylight";
 
 const windows: Window[] = [];
 afterEach(async () => {
@@ -302,4 +302,72 @@ test("the panorama stays steady through a paused drag and the carriage eases bac
     expect(settled.distance).toBe(initial.distance);
     expect(settled.car).toBe(initial.car);
   }
+});
+
+for (const from of ["train", "progress bar"]) {
+  test(`a ${from} scrub does not rewind the scenery or restart the passengers on confirmation`, () => {
+    for (const skew of [-850, 850]) {
+      const trip = trainTrip();
+      trip.arrive();
+      const frame = (ms: number, now: number, drag = false) =>
+        trip.frame(ms, 120000, 400, now, false, true, drag);
+      const initial = frame(60100, 0);
+      if (from === "train") trip.hold(341);
+      const preview = frame(110000, 80, true);
+      expect(preview.nose).toBe(from === "train" ? 341 : trainPosition(400, 110, 120));
+      expect(preview.distance).toBe(initial.distance);
+      expect(preview.t).toBe(initial.t);
+      const release = frame(110000, 80);
+      expect(release.nose).toBe(preview.nose);
+      expect(release.t).toBe(initial.t);
+      const cruising = frame(110600, 680);
+      expect(cruising.nose).toBeCloseTo(trainPosition(400, 110.6, 120), 6);
+      const verified = frame(110633 + skew, 713);
+      expect(verified.time - cruising.time).toBeCloseTo(0.033, 6);
+      expect(verified.distance - cruising.distance).toBeCloseTo(0.033 * cruise, 6);
+      expect(verified.t - cruising.t).toBeCloseTo(0.033, 6);
+      expect(verified.car).toBe(initial.car);
+      const settled = frame(110933 + skew, 1013);
+      expect(settled.nose).toBeCloseTo(trainPosition(400, 110.933 + skew / 1000, 120), 6);
+    }
+  });
+}
+
+test("a paused seek correction near the start eases into place without moving the landscape", () => {
+  const trip = trainTrip();
+  trip.arrive();
+  const frame = (ms: number, now: number, drag = false) =>
+    trip.frame(ms, 180000, 400, now, false, false, drag);
+  const initial = frame(100000, 0);
+  frame(2100, 40, true);
+  const release = frame(2100, 40);
+  const correction = frame(1200, 580);
+  expect(correction.nose).toBeCloseTo(release.nose, 6);
+  const halfway = frame(1200, 700);
+  const end = frame(1200, 1060);
+  expect(halfway.nose).toBeLessThan(release.nose);
+  expect(halfway.nose).toBeGreaterThan(end.nose);
+  expect(end.nose).toBeCloseTo(trainPosition(400, 1.2, 180), 6);
+  expect(end.distance).toBe(initial.distance);
+  expect(end.t).toBe(initial.t);
+});
+
+test("the departure follows small drift and a corrected seek without jumping to the end", () => {
+  const trip = trainTrip();
+  trip.arrive();
+  const frame = (ms: number, now: number, drag = false) =>
+    trip.frame(ms, 180000, 400, now, false, true, drag);
+  frame(31000, 0);
+  frame(176000, 40, true);
+  const release = frame(176000, 40);
+  const drift = frame(175733, 73);
+  expect(drift.nose).toBeGreaterThan(release.nose);
+  expect(drift.nose - release.nose).toBeLessThan(4);
+  const corrected = frame(178000, 106);
+  expect(corrected.nose).toBe(drift.nose);
+  expect(corrected.duration - corrected.t).toBeCloseTo(2);
+  const end = frame(178500, 606);
+  expect(end.nose).toBeCloseTo(trainPosition(400, 178.5, 180), 6);
+  expect(end.duration - end.t).toBeCloseTo(1.5);
+  expect(end.t - corrected.t).toBeCloseTo(0.5);
 });

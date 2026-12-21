@@ -2,6 +2,7 @@ import { formatTime } from "./timing";
 import { t } from "./i18n";
 
 type Playback = {
+  canStart?(): boolean;
   duration(): number;
   position(): number;
   preview(ms: number | null): void;
@@ -81,7 +82,13 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
 
   function update(ms: number) {
     const total = duration();
-    if (drag && total !== drag.duration) reset();
+    if (drag && total !== drag.duration) {
+      // Cancelling an active preview redraws the live clock. The caller's
+      // frame still carries the old target, even after preview(null).
+      const previewing = drag.ms !== undefined;
+      reset();
+      if (previewing) return;
+    }
     if (drag?.ms === undefined) draw(ms, total);
   }
 
@@ -100,6 +107,7 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
   ) {
     const total = duration();
     if (drag || !event.isPrimary || event.button !== 0 || !total) return;
+    if (playback.canStart?.() === false) return;
     const position = playback.position();
     const id = event.pointerId;
     const stop = new AbortController();
@@ -185,6 +193,12 @@ export function createScrubber(root: HTMLElement, playback: Playback) {
   function seek(ms: number) {
     const total = duration();
     if (!total || drag || !Number.isFinite(ms)) return;
+    if (playback.canStart?.() === false) {
+      // Assistive input changes the range before dispatching its event.
+      // Keep the outgoing track's clock until the next one is ready.
+      input.value = String(lastSecond);
+      return;
+    }
     const target = Math.max(0, Math.min(total - 1, Math.round(ms)));
     draw(target, total);
     playback.seek(target);

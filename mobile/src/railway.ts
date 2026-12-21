@@ -1,5 +1,7 @@
 import { coats, liveries, type Carriage } from "./carriage";
-import { drawPassengers, windowGlass } from "./passengers/render";
+import { drawPassengers, finish, seatWindows, windowGlass } from "./passengers/render";
+import { costume } from "./passengers/calendar";
+import { reflection, returnStamp } from "./passenger-notice-art";
 import type { Discovery } from "./passengers/encounter";
 import type { Passenger } from "./passengers/catalogue";
 import { carriageWidth, mix, wrap, type Daylight } from "./daylight";
@@ -261,8 +263,14 @@ function rollingStock(
   c.restore();
   oval(c, 89, 0.3, 88, 2.6, "#1211279e");
   for (const axle of [35, 141]) oval(c, axle, 0.42, 21, 2.23, "#07081cda");
+  // Leave room over a special passenger's window. Choose the fitting
+  // from boarding, so it never slides sideways when the seal appears.
+  const cabMount = finish(ticket.right, costume(ticket.right, active)) !== "regular";
+  c.save();
+  if (cabMount) c.translate(43, 0);
   path(c, ink, [85, -75, 69, -87, 87, -97, 95, -97, 80, -87, 94, -75], 2.6);
   path(c, ink, [76, -97, 106, -97], 4.1);
+  c.restore();
   for (const a of [31, 137]) {
     box(c, a - 14, -15, 37, 10, 5, ink);
     for (const z of [a - 6, a + 14]) {
@@ -326,7 +334,19 @@ function rollingStock(
     glow(c, 170, -22, 24, "#ffce637e");
     c.globalAlpha = 1;
   }
+  if (discovery?.reunion) {
+    const { reunion, progress } = discovery;
+    const seat = seatWindows[reunion.side];
+    c.save();
+    c.translate(seat.x, seat.y);
+    reflection(c, reunion, progress);
+    if (!discovery.backdrop) returnStamp(c, reunion, progress);
+    c.restore();
+  }
+  // The glass and the light behind the lyrics must follow the same bounce and lean.
+  const windows = discovery?.backdrop ? c.getTransform() : undefined;
   c.restore();
+  return windows;
 }
 
 export function railway(
@@ -384,6 +404,7 @@ export function railway(
         }
       }
       path(c, ink, [0, -97, w, -97], 2.1);
+      let windows;
       if (look) {
         if (look !== painted) {
           car.pen.clearRect(0, 0, 198, 94);
@@ -394,7 +415,7 @@ export function railway(
         }
         c.translate(nose, 0);
         c.scale(size, 1);
-        rollingStock(
+        windows = rollingStock(
           c,
           (d + nose) / size,
           car.sheet,
@@ -408,6 +429,7 @@ export function railway(
         );
       }
       c.restore();
+      return windows;
     },
     dispose() {
       car.sheet.width = car.sheet.height = 1;

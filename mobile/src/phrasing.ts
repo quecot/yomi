@@ -1,5 +1,44 @@
 import { validMarks, type Line, type WordMark } from "./timing";
-import { createWordClock } from "./word-clock";
+import { createWordClock, type WordClock } from "./word-clock";
+
+const content = (node: Element) =>
+  Array.from(node.childNodes).filter(
+    (n) => n.nodeType !== node.ELEMENT_NODE || !(n as Element).classList.contains("interlude"),
+  );
+const base = (n: ChildNode) =>
+  (n.nodeType === n.TEXT_NODE ? n : n.firstChild)?.textContent ?? "";
+
+type Run = { at: number; part: HTMLElement; sweep: boolean };
+
+// Reuse the live spans, including their fill, if new readings fit the same
+// cuts. Never slice a late ruby across two spans or turn off a moving sweep.
+function distribute(children: ChildNode[], pieces: Run[], live = false) {
+  const runs: ((string | ChildNode)[] | undefined)[] = pieces.map(() => []);
+  let i = 0, pos = pieces[0].at;
+  for (const n of children) {
+    const s = base(n);
+    let offset = 0;
+    while (offset < s.length) {
+      while (i + 1 < pieces.length && pieces[i + 1].at <= pos + offset) i++;
+      const stop = Math.min(s.length, (pieces[i + 1]?.at ?? Infinity) - pos);
+      if (n.nodeType === n.TEXT_NODE) runs[i]?.push(s.slice(offset, stop));
+      // A delayed katakana can conflict with one word while a correction
+      // to another ruby in the same line can still be shown immediately.
+      else if (live && (offset || stop !== s.length || pieces[i].sweep)) runs[i] = undefined;
+      else runs[i]?.push(n);
+      offset = stop;
+    }
+    pos += s.length;
+  }
+  runs.forEach((run, j) => { if (run) pieces[j].part.replaceChildren(...run); });
+  return runs.every(Boolean);
+}
+
+function mount(node: Element, children: ChildNode[]) {
+  const cue = node.querySelector(".interlude");
+  node.replaceChildren(...children);
+  if (cue) node.append(cue);
+}
 
 // Marks are positions in the untrimmed source. A ruby (including its rt)
 // and a Unicode grapheme always move together, even on a syllable-timed LRC.
@@ -23,15 +62,7 @@ function phrases(node: Element, line: Line, until: number) {
     ];
   });
   if (units.length < 2) return;
-  const children = Array.from(node.childNodes).filter(
-    (n) =>
-      !(
-        n.nodeType === node.ELEMENT_NODE &&
-        (n as Element).classList.contains("interlude")
-      ),
-  );
-  const base = (n: ChildNode) =>
-    (n.nodeType === node.TEXT_NODE ? n : n.firstChild)?.textContent ?? "";
+  const children = content(node);
   if (children.map(base).join("") !== text.trim()) return;
   const allowed = new Set<number>();
   const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -72,28 +103,12 @@ function phrases(node: Element, line: Line, until: number) {
       );
     return { ...cut, part, duration, sweep };
   });
-  let i = 0;
-  pos = start;
-  for (const n of children) {
-    const s = base(n);
-    let offset = 0;
-    while (offset < s.length) {
-      while (i + 1 < pieces.length && pieces[i + 1].at <= pos + offset) i++;
-      const stop = Math.min(s.length, (pieces[i + 1]?.at ?? end) - pos);
-      pieces[i].part.append(
-        n.nodeType === node.TEXT_NODE ? s.slice(offset, stop) : n,
-      );
-      offset = stop;
-    }
-    pos += s.length;
-  }
+  distribute(children, pieces);
   for (const piece of pieces) {
     if (piece.sweep && piece.part.querySelector("ruby")) piece.sweep = false;
     if (piece.sweep) piece.part.classList.add("sweep");
   }
-  const cue = node.querySelector(".interlude");
-  node.replaceChildren(...pieces.map((p) => p.part));
-  if (cue) node.append(cue);
+  mount(node, pieces.map((p) => p.part));
   return pieces;
 }
 
@@ -120,12 +135,14 @@ export function phrasing() {
     last = -3,
     lastFill = -1;
   let lit: HTMLElement | undefined;
+  let pendingReading: (() => void) | undefined;
 
   // Only the caller knows whether the line times are trustworthy. Refining
   // a lyric can replace Line objects while retaining the live paragraphs.
   function schedule(
     rows?: readonly Line[],
     seasonal?: ReadonlyMap<number, readonly WordMark[]>,
+    shared?: WordClock,
   ) {
     guesses.clear();
     if (
@@ -134,15 +151,15 @@ export function phrasing() {
         matchMedia("(prefers-reduced-motion: reduce)").matches)
     )
       return;
-    const clock = createWordClock(rows);
+    const clock = shared ?? createWordClock(rows);
     for (let i = 0; i < rows.length; i++) {
       const { ms, text, marks } = rows[i];
-      if (rows[i - 1]?.ms === ms) continue;
+      if (rows[i - 1]?.ms === ms || rows[i].estimated) continue;
       const until = rows[i + 1]?.ms;
       const boundary = until ?? marks?.at(-1)?.ms;
       const inferred = boundary !== undefined && (!marks || marks.length <= 2)
-        ? clock(i, boundary).inferred() : undefined;
-      const extra = seasonal?.get(i);
+        ? clock(i, boundary).inferred(true) : undefined;
+      const extra = rows[i + 1]?.estimated ? undefined : seasonal?.get(i);
       if (!inferred && !extra) continue;
       // Merge only for this layout. Keep a snapshot so an updated recording
       // at the same timestamp can never be covered by an old estimate.
@@ -160,6 +177,7 @@ export function phrasing() {
   }
 
   function prepare(node: Element, line: Line, until: number) {
+    if (node === current) pendingReading = undefined;
     const guess = guesses.get(line.ms);
     if (
       guess &&
@@ -177,12 +195,32 @@ export function phrasing() {
     else groups.delete(node);
     if (node === current) last = -3;
   }
+  // draw() replaces the text when readings arrive. Keep the live syllables;
+  // only a reading that conflicts with their boundaries has to wait.
+  function refresh(node: Element, line: Line, until: number) {
+    if (node !== current) return prepare(node, line, until);
+    const parts = groups.get(node);
+    if (!parts || parts[0].part.parentNode === node) return;
+    const children = content(node);
+    if (children.map(base).join("") !== line.text.trim()) return prepare(node, line, until);
+    pendingReading = distribute(children, parts, true) ? undefined : () => {
+      mount(node, children);
+      prepare(node, line, until);
+    };
+    mount(node, parts.map((p) => p.part));
+  }
+  function release() {
+    current = undefined;
+    lit?.style.removeProperty("--sung");
+    lit = undefined;
+    last = -3;
+    pendingReading?.();
+    pendingReading = undefined;
+  }
   function update(node: Element | undefined, ms: number, motion = true) {
     if (current !== node) {
-      lit?.style.removeProperty("--sung");
-      lit = undefined;
+      release();
       current = node;
-      last = -3;
     }
     if (!node) return;
     const parts = groups.get(node);
@@ -212,5 +250,5 @@ export function phrasing() {
     lastFill = fill;
     lit.style.setProperty("--sung", fill / 10 + "%");
   }
-  return { schedule, prepare, update };
+  return { schedule, prepare, refresh, release, update };
 }

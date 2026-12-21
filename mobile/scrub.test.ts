@@ -8,7 +8,7 @@ afterEach(async () => {
   await Promise.all(windows.splice(0).map((win) => win.happyDOM.close()));
 });
 
-function fixture() {
+function fixture(canStart?: () => boolean) {
   const win = new Window();
   windows.push(win);
   const doc = win.document;
@@ -24,6 +24,7 @@ function fixture() {
   const previews: (number | null)[] = [];
   const commands: number[] = [];
   const scrubber = createScrubber(root as unknown as HTMLElement, {
+    canStart,
     position: () => playback.position,
     duration: () => playback.duration,
     preview: (ms) => previews.push(ms),
@@ -214,6 +215,66 @@ test("an unavailable or replaced song cannot receive the previous song's seek", 
   f.root.hidden = true;
   f.pointer("pointerdown", 20);
   f.pointer("pointerup", 120);
+  expect(f.commands).toEqual([]);
+});
+
+test("neither drag surface previews a seek while the old track is leaving", () => {
+  let skipping = true;
+  const f = fixture(() => !skipping);
+  const down = f.pointer("pointerdown", 220);
+  expect(f.root.hasPointerCapture(21)).toBe(false);
+  expect(f.root.hasAttribute("data-scrubbing")).toBe(false);
+  const train = f.doc.createElement("div");
+  expect(f.startDrag(
+    train as unknown as HTMLElement,
+    down as unknown as PointerEvent,
+    () => 140000,
+  )).toBeUndefined();
+  f.pointer("pointermove", 260);
+  f.pointer("pointerup", 260);
+  expect(f.previews).toEqual([]);
+  expect(f.commands).toEqual([]);
+  // The current clock remains visible until the next track arrives.
+  f.update(40000);
+  expect(f.bar.style.transform).toBe("scaleX(0.2)");
+  skipping = false;
+  f.pointer("pointerdown", 220);
+  f.pointer("pointerup", 220);
+  expect(f.commands).toEqual([100000]);
+});
+
+test("keyboard and assistive seeks leave the range in sync during a skip", () => {
+  let skipping = true;
+  const f = fixture(() => !skipping);
+  expect(f.key("ArrowRight").defaultPrevented).toBe(true);
+  for (const name of ["input", "change"]) {
+    f.range.value = "72";
+    f.range.dispatchEvent(new f.win.Event(name));
+    expect(f.range.value).toBe("30");
+  }
+  expect(f.range.getAttribute("aria-valuetext")).toBe("0:30 de 3:20");
+  expect(f.commands).toEqual([]);
+  skipping = false;
+  f.range.value = "72";
+  f.range.dispatchEvent(new f.win.Event("change"));
+  f.key("ArrowRight");
+  expect(f.commands).toEqual([72000, 77000]);
+});
+
+test("a duration correction cannot repaint the cancelled preview for one frame", () => {
+  const f = fixture();
+  f.pointer("pointerdown", 220);
+  f.pointer("pointermove", 340);
+  expect(f.previews.at(-1)).toBe(160000);
+  // A remote sample adjusts the duration between two animation frames.
+  // The outer paint already read scrubAt before update cancels the drag.
+  f.playback.position = 37500;
+  f.playback.duration = 150000;
+  f.update(150000);
+  expect(f.previews.at(-1)).toBeNull();
+  expect(f.bar.style.transform).toBe("scaleX(0.25)");
+  expect(f.range.value).toBe("37");
+  f.pointer("pointerup", 340);
   expect(f.commands).toEqual([]);
 });
 

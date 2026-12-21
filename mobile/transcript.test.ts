@@ -187,7 +187,9 @@ test("imports keep the real cues separate from the preview so a recording can fi
   );
   const preview = parseLrc(result.lrc);
   const saved = "[re:Yomi YouTube]\n" + result.raw;
-  expect(plan(saved, 30000).rows).toEqual(preview);
+  expect(plan(saved, 30000).rows).toEqual(
+    preview.map((row, i) => i % 2 ? { ...row, estimated: true } : row),
+  );
   expect(preview.map((row) => row.text)).toEqual([
     "Sigo aquí",
     "Otra vez",
@@ -219,7 +221,9 @@ test("the stored transcript and preview both leave room for long instrumental br
   expect(rows[5].ms).toBeLessThan(9000);
   expect(rows[7].ms).toBeGreaterThan(30000);
   expect(rows[7].ms).toBeLessThan(33000);
-  expect(plan("[re:Yomi YouTube]\r\n" + result.raw, 100000).rows).toEqual(rows);
+  expect(plan("[re:Yomi YouTube]\r\n" + result.raw, 100000).rows).toEqual(
+    rows.map((row, i) => i % 2 ? { ...row, estimated: true } : row),
+  );
 
   const short = transcriptImport("0:01 Inicio\n0:15 Último\nFinal", 180000)!;
   const last = parseLrc(short.lrc).at(-1)!.ms;

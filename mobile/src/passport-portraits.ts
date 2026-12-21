@@ -87,13 +87,14 @@ export function drawPortrait(
   look: number,
   unlocked: boolean,
   time = 0,
+  viewportWidth = 40,
 ) {
   const c = canvas.getContext("2d");
   if (!c) return;
   c.save();
   c.clearRect(0, 0, canvas.width, canvas.height);
   c.translate(canvas.width / 2, canvas.height / 2);
-  const scale = canvas.width / 40;
+  const scale = canvas.width / viewportWidth;
   c.scale(scale, scale);
   c.lineJoin = c.lineCap = "round";
   pane(c, id, look, unlocked, time);

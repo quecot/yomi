@@ -51,8 +51,9 @@ export function landscape(
         pen.drawImage(layer.sheet, 0, 0, w, h);
         lake(pen, f.time);
         air.far(pen, f.time, f.distance);
-        train.draw(pen, f.t, f.distance, x, f.duration, f.lean, f.car, f.discovery);
+        const windows = train.draw(pen, f.t, f.distance, x, f.duration, f.lean, f.car, f.discovery);
         air.near(pen, f.time, f.distance, x);
+        return windows;
       },
       dispose() {
         layer.sheet.width = layer.sheet.height = 1;
@@ -96,11 +97,13 @@ export function landscape(
       }
       if (blend) {
         blend.from.draw(c, frame);
-        current.draw(blend.buffer.pen, frame);
+        const windows = current.draw(blend.buffer.pen, frame);
         c.globalAlpha = smooth((now - blend.start) / 1350);
         c.drawImage(blend.buffer.sheet, 0, 0, w, h);
         c.globalAlpha = 1;
-      } else current.draw(c, frame);
+        return windows;
+      }
+      return current.draw(c, frame);
     },
     dispose() {
       release();
@@ -128,7 +131,7 @@ export function journey(
     revision = 0;
   let lastStill = false;
   const trip = trainTrip();
-  const watch = stamp && passengerWatch(stamp);
+  let watch = stamp && passengerWatch(stamp);
   if (lookup) trip.arrive(track);
   const observer =
     typeof ResizeObserver === "undefined"
@@ -152,6 +155,9 @@ export function journey(
     if (next === track) return;
     if (hint) season = hint;
     track = next;
+    // Even a very short skip clears the old shortcuts. A cached carriage
+    // can return before the intervening train ever came into view.
+    watch = stamp && passengerWatch(stamp);
     revision++;
     lookup = undefined;
     requested = false;
@@ -206,6 +212,7 @@ export function journey(
       resizing = false,
       activeSeason = season,
       allowDiscovery = true,
+      fullTrain = true,
     ) {
       if (stopped || document.hidden) return;
       if (!still) requestTempo();
@@ -248,6 +255,7 @@ export function journey(
             track, frame, world.width, world.active, desired, instant, now,
             allowDiscovery && playing && !seeking && ms < duration && trip.aboard(frame.car), still,
           );
+          if (!fullTrain && frame.discovery) frame.discovery.backdrop = true;
         }
         if (
           !refresh &&
@@ -262,9 +270,10 @@ export function journey(
           Math.abs(frame.lean - last.lean) < 0.01
         )
           return;
-        world.draw(frame, desired, instant, still || seeking);
+        const windows = world.draw(frame, desired, instant, still || seeking);
         last = frame;
         lastStill = still;
+        if (windows && frame.discovery) return { windows, cue: frame.discovery };
       } catch {
         stopped = true;
         canvas.hidden = true;

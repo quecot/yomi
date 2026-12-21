@@ -128,6 +128,13 @@ function firstRide(c: Pen, progress: number) {
   c.restore();
 }
 
+// Carriage coordinates shared by the passengers, the return stamp and the
+// small clear patches in the lyric backdrop.
+export const seatWindows = {
+  left: { x: 54.5, y: -44.5, bit: 1 },
+  right: { x: 94.5, y: -44.5, bit: 2 },
+} as const;
+
 export function drawPassengers(
   c: Pen,
   car: Carriage,
@@ -139,11 +146,12 @@ export function drawPassengers(
     const rider = car[side];
     const look = costume(rider, active);
     const age = t + (side === "left" ? 0 : 0.83);
+    const { x, y, bit } = seatWindows[side];
     c.save();
-    c.translate(side === "left" ? 54.5 : 94.5, -44.5);
+    c.translate(x, y);
     drawSeat(c, rider.id, look, age);
     windowTrim(c, rider, look, age);
-    if (discovery && (discovery.sides & (side === "left" ? 1 : 2)))
+    if (discovery && (discovery.sides & bit))
       firstRide(c, discovery.progress);
     c.restore();
   }
