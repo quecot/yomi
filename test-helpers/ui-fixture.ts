@@ -78,6 +78,11 @@ export function libraryServer(initial?: object) {
     pendingPassport: undefined as Promise<void> | undefined,
     pendingLibrary: undefined as Promise<void> | undefined,
     pendingReading: undefined as Promise<void> | undefined,
+    wanikani: async (_body: import("../wanikani").WaniKaniRequest) => ({
+      connected: false,
+      learned: null as string | null,
+      refreshIn: 86400000,
+    }),
     offlineReadings: false,
     readingPackets: new Set<(event: object) => void>(),
     failSeason: false,
@@ -351,6 +356,7 @@ export async function fixture(
         }
         result = { ...server.passport, edition: passportEdition };
       }
+      if (url === "/api/wanikani") result = await server.wanikani(body);
       if (url === "/api/readings") {
         if (!readingRequest(body)) return new Response(null, { status: 400 });
         if (server.offlineReadings) throw Error("offline");

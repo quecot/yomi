@@ -64,9 +64,18 @@ export function sheets(sheet: HTMLDialogElement) {
   window.visualViewport?.addEventListener("resize", viewport);
   window.visualViewport?.addEventListener("scroll", viewport);
   const focus = () => document.activeElement as HTMLElement | null;
-  function display(id: string, previous?: (typeof stack)[number]) {
+  function changePage(id: string) {
+    if (current && current !== id) {
+      for (const field of el(current).querySelectorAll<HTMLInputElement>(
+        'input[type="password"]',
+      ))
+        field.value = "";
+    }
     revision++;
     current = id;
+  }
+  function display(id: string, previous?: (typeof stack)[number]) {
+    changePage(id);
     for (const section of Array.from(panels.children))
       (section as HTMLElement).hidden = section.id !== id;
     const page = el(id);
@@ -107,9 +116,8 @@ export function sheets(sheet: HTMLDialogElement) {
     display(id);
   }
   function finish() {
-    revision++;
+    changePage("");
     stack.length = 0;
-    current = "";
     dirty = () => false;
     sheet.close();
     document.body.classList.remove("modal");

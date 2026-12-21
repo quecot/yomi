@@ -27,6 +27,7 @@ import { correctedReadings, liveWordClock } from "./live-word-clock";
 import type { WordClock } from "./word-clock";
 import { bestReference } from "./references";
 import { remapMarks } from "./remap-marks";
+import { waniKaniSetting } from "./wanikani-setting";
 import { wordEffectSetting } from "./word-effect-setting";
 import { isRestMarker } from "./rests";
 import { transcriptEdits, transcriptImport } from "./transcript";
@@ -66,7 +67,7 @@ import {
   type Song,
   type Line,
 } from "./timing";
-import { hasKanji, hiragana, type Segment } from "./readings";
+import { hasKanji, hiragana, learnedWord, type Segment } from "./readings";
 declare const KANA_URL: string;
 declare const ENGLISH_URL: string;
 declare const WORD_EFFECTS_URL: string;
@@ -475,6 +476,7 @@ function applyToggle() {
   wordEffects.reset();
   el("ruby").setAttribute("aria-pressed", String(furigana));
   lines.classList.toggle("no-ruby", !furigana);
+  wanikani.relabel();
   endReadingEdit();
   if ((furigana || refining) && !parts && typeof Worker !== "undefined")
     annotate();
@@ -485,6 +487,12 @@ click("ruby", () => {
   preferences.edit("display", { furigana });
   applyToggle();
 });
+const wanikani = waniKaniSetting(
+  modal,
+  (body) => api("wanikani", body, AbortSignal.timeout(35000)),
+  () => draw(),
+  () => furigana,
+);
 input("katakana").checked = katakana;
 input("katakana").onchange = () => {
   applyKatakana(input("katakana").checked);
@@ -622,6 +630,8 @@ function draw(nativeChanged = false) {
         rt.textContent = s.reading!;
         continue;
       }
+      if (learnedWord(s.word ?? s.text, wanikani.learned))
+        ruby.className = "learned";
       const token = JSON.stringify([text, s.token, s.text]);
       rt.innerText = fixes[token] ?? s.reading ?? "";
       const editReading = () => {
@@ -2472,6 +2482,7 @@ let undoRemote: (() => void) | undefined;
 const live = playbackChannel<TrackState>(
   (event) => {
     if (event.type === "cleared") return profileCleared(event.epoch);
+    if (event.type === "wanikani") return wanikani.resume();
     if (event.type === "permission") {
       eraseAfter = event.eraseAfter;
       connected = canControl = false;
@@ -2510,7 +2521,10 @@ const live = playbackChannel<TrackState>(
     } else if (event.type === "sample") void poll(event);
   },
   (reconnected) => {
-    if (reconnected) preferences.flush();
+    if (reconnected) {
+      preferences.flush();
+      wanikani.resume();
+    }
     album.resume();
   },
 );
@@ -2944,6 +2958,7 @@ document.addEventListener("visibilitychange", () => {
     preferences.resume();
     corrections.resume();
     album.resume();
+    wanikani.resume();
   }
   void poll();
 });
@@ -2962,6 +2977,7 @@ window.addEventListener("online", () => {
   preferences.resume();
   corrections.resume();
   album.resume();
+  wanikani.resume();
   void poll();
 });
 import { watchUpdates } from "./updates";
@@ -2985,6 +3001,7 @@ applyToggle();
 preferences.resume();
 corrections.resume();
 album.resume();
+wanikani.resume();
 requestAnimationFrame(frame);
 void poll();
 if ("serviceWorker" in navigator)

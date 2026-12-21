@@ -6,7 +6,7 @@ I kept pausing Spotify to look up kanji. Yomi puts the reading (_furigana_) abov
 
 Yomi is a **PWA you can host yourself**. Play music on your speakers and follow the lyrics on your phone or computer.
 
-[Self-host Yomi](#set-up-a-self-hosted-instance) · [Playback controls](#while-listening) · [Lyrics and timing](#lyrics-and-timing) · [Contributing](CONTRIBUTING.md)
+[Self-host Yomi](#set-up-a-self-hosted-instance) · [Playback controls](#while-listening) · [Lyrics and timing](#lyrics-and-timing) · [WaniKani](#furigana-with-wanikani) · [Contributing](CONTRIBUTING.md)
 
 ## One chorus in four languages
 
@@ -129,9 +129,18 @@ Your profile syncs the lyric version and timing offset for each song. Furigana, 
 - **Correct a reading.** When you open the updated app, it imports older corrections from that device. An existing shared correction or reset takes priority. If the connection drops, Yomi keeps your edit on the device and retries when it reconnects.
 - **Animate words.** Turn on **Settings → Lyric effects** for illustrations in Japanese, Spanish, Catalan and English. **Some** starts with 100 selected concepts, favors words from the song title and leaves at least seven seconds between drawings. **All** uses all 500 concepts at the original pace. Effects are off by default. Each concept has two to five illustrations. Seeking back restores the same drawing. With Reduce Motion enabled, drawings stay still.
 
+### Furigana with WaniKani
+
+Yomi hides furigana once every kanji in a word is Guru or higher in WaniKani. If only 音 is at Guru, you’ll see <ruby>音楽<rt>おんがく</rt></ruby>. Once 楽 catches up, you’ll see 音楽.
+
+- **Connect.** Open **Settings → Furigana with WaniKani**. [Create a read-only token](https://www.wanikani.com/settings/personal_access_tokens), paste it into Yomi and tap **Connect**.
+- **Pause.** Turn off **Hide known readings** to pause syncing and keep your token. Use **あ** to show or hide all furigana.
+- **Disconnect.** Tap **Furigana with WaniKani**, choose **Disconnect** and confirm. This removes the token and saved kanji from this Yomi profile. Your WaniKani progress and Spotify connection stay intact.
+
 ## Data and licenses
 
 - **Spotify** supplies playback state and receives controls. Each profile has its own Cloudflare Durable Object for Spotify authorization, saved lyrics, timing data and track preferences. It shares playback updates over WebSockets while Yomi is open. Local playback clocks fill the gaps between Spotify requests.
+- **WaniKani** is optional for each profile. The Worker stores your token and learned kanji, checks your progress daily while you use the filter and sends no lyrics to WaniKani. Each device caches your learned kanji for offline use.
 - **Trains** use the existing playback connection. The Worker remembers up to 128 recent Spotify track IDs and their train assignments. After two hours of inactivity, it starts a fresh session while retaining the current train. Disconnecting Spotify clears this history.
 - **Passports** hold one ticket per passenger design you spot while the train is visible during playback. The Worker keeps the first song’s ID, title, artist, time, local offset, season, seat, train color and whether you’ve opened the ticket. Devices queue discoveries and reads locally and sync them on reconnect. Holiday designs stay in the collection after the event. Moon-viewing dates for 2020–2050 follow the [NAOJ lunar calendar table](https://eco.mtk.nao.ac.jp/koyomi/wiki/C3E6BDA9A4CECCBEB7EEA4C8A4CF.html). Self-hosters can start a separate collection by assigning a new positive integer to `vars.PASSPORT_EDITION` in `wrangler.jsonc` and rebuilding. Keeping the same number preserves progress. The original collection uses edition zero.
 - **Reading corrections** sync through the same Worker. Each correction identifies the recording or saved text, the verse and the word within it. Yomi keeps a local copy, along with display preferences and timing offsets. Signing out ends this browser’s session and keeps the library.
@@ -144,14 +153,15 @@ Your profile syncs the lyric version and timing offset for each song. Furigana, 
 
 The sign-in screen and Settings link to the same privacy notice. Review it before inviting someone.
 
-- **Settings → Disconnect Spotify** asks for confirmation, then immediately removes the connection, library, corrections, track settings, trains and passport for this profile from active storage. This also clears retired passport editions. The other listener keeps their data.
+- When you [disconnect WaniKani](#furigana-with-wanikani), offline devices clear their saved kanji the next time you open that profile online. You can also [revoke the token in WaniKani](https://www.wanikani.com/settings/personal_access_tokens).
+- **Settings → Disconnect Spotify** asks for confirmation, then immediately removes this profile’s Spotify and WaniKani connections, library, corrections, track settings, trains and passport from active storage. This also clears retired passport editions. The other listener keeps their data.
 - If Spotify reports that the grant has expired or been revoked, Yomi shows a deadline in the app. Reconnect within four days of detection to keep the profile’s data. Otherwise Yomi deletes it automatically. Signing in alone does not reset the deadline.
 - A connected profile checks its authorization every 12 hours while idle. This does not read playback. Temporary errors trigger a retry. The warning appears in Yomi when you open it, with no email or push notification.
 - A device that was offline clears its saved song data when it next opens that profile online. Clear site data in the browser to remove local preferences and cached files too. Cloudflare can keep [recovery copies](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery-api) for up to 30 days.
 
 ## Updates and benchmarks
 
-After building, run `bun run test:profiles` to exercise both logins with local SQLite storage and simulated Spotify responses. It needs Node.js 24 (22.18+) and opens a local test server using only test credentials.
+After building, run `bun run test:profiles` to exercise both logins with local SQLite storage and simulated Spotify and WaniKani responses. It needs Node.js 24 (22.18+) and opens a local test server using only test credentials.
 
 To evaluate line or word timing locally, run `bun scripts/benchmark-lines.ts <songs.jsonl> [planner.ts] [baseline.ts] [--plain]` or `bun scripts/benchmark-words.ts <corpus.json> <baseline.ts> [candidate.ts] [--partial] [--json out]`. Keep input corpora outside the repository and never commit source lyrics (`*.jsonl` is ignored in `.gitignore`).
 

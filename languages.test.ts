@@ -155,6 +155,12 @@ test("the built pages have translations for every static label", async () => {
     "おん",
     "がく",
     "あ",
+    "WaniKani",
+    "月",
+    "つき",
+    "と",
+    "海",
+    "うみ",
     "Spotify Developers",
   ]);
   for (const html of [

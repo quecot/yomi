@@ -5,6 +5,7 @@ export interface Token {
 export interface Segment {
   text: string;
   reading?: string;
+  word?: string;
 }
 export interface Analyzer {
   tokenize(text: string): Token[];
@@ -12,6 +13,17 @@ export interface Analyzer {
 
 export const hasKanji = (text: string): boolean =>
   /[\p{Script=Han}々〆]/u.test(text);
+export function learnedWord(text: string, learned: ReadonlySet<string>) {
+  let found = false;
+  for (const char of text) {
+    if (char === "々" && found) continue;
+    if (!hasKanji(char)) continue;
+    if (!learned.has(char)) return false;
+    found = true;
+  }
+  return found;
+}
+
 export const hiragana = (text: string): string =>
   text.replace(/[ァ-ヶ]/g, (char) =>
     String.fromCharCode(char.charCodeAt(0) - 0x60),
@@ -103,8 +115,13 @@ export function annotate(text: string, analyzer: Analyzer): Segment[] {
     );
     const parts = corrected ?? wordSegments(token.surface_form, token.reading);
     if (corrected) i += corrected.length - 1;
+    const word =
+      parts.filter((part) => part.reading).length > 1
+        ? parts.map((part) => part.text).join("")
+        : undefined;
     cursor = position;
     for (const part of parts) {
+      if (word && part.reading) part.word = word;
       result.push(part);
       cursor += part.text.length;
     }

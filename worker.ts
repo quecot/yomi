@@ -1,3 +1,10 @@
+import {
+  validWaniKaniRequest,
+  syncWaniKani,
+  waniKaniView,
+  type WaniKaniAccount,
+  type WaniKaniRequest,
+} from "./wanikani";
 import { analyze } from "./references";
 import {
   clearProfile,
@@ -714,6 +721,32 @@ export class Player extends DurableObject<Secrets> {
   }
   private get kv() {
     return this.ctx.storage.kv;
+  }
+  private syncingKanji?: Promise<ReturnType<typeof waniKaniView>>;
+  async wanikani(request: WaniKaniRequest, epoch: number) {
+    this.current(epoch);
+    while (this.syncingKanji) {
+      await this.syncingKanji.catch(() => {});
+      this.current(epoch);
+    }
+    const previous = this.kv.get<WaniKaniAccount>("wanikani");
+    this.syncingKanji = syncWaniKani(previous, request).then((account) => {
+      this.current(epoch);
+      if (account !== previous && (account || !request.token)) {
+        if (account) this.kv.put("wanikani", account);
+        else this.kv.delete("wanikani");
+        this.notify({ type: "wanikani" });
+      }
+      return waniKaniView(
+        account,
+        !!previous && !account && !request.disconnect && !request.token,
+      );
+    });
+    try {
+      return await this.syncingKanji;
+    } finally {
+      this.syncingKanji = undefined;
+    }
   }
   spotifyClient() {
     return (
@@ -1506,6 +1539,11 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     if ((data.edition ?? 0) !== passportEdition)
       return new Response(null, { status: 409 });
     return Response.json(await player.passport(data, epoch));
+  }
+  if (path === "/api/wanikani" && post) {
+    const data = await req.json().catch(() => null);
+    if (!validWaniKaniRequest(data)) return new Response(null, { status: 400 });
+    return Response.json(await player.wanikani(data, epoch));
   }
   if (path === "/api/readings" && post) {
     const data = await req.json<unknown>().catch(() => null);

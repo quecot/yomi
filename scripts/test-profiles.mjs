@@ -28,6 +28,7 @@ const preferred = {
 };
 const commands = [],
   exchanges = [];
+let kanjiReads = 0;
 let allowed = true;
 let tokenStatus = 200,
   playbackReads = 0;
@@ -41,6 +42,16 @@ const json = (value) =>
 
 async function provider(req) {
   const url = new URL(req.url);
+  if (url.origin === "https://api.wanikani.com") {
+    assert.equal(req.headers.get("authorization"), "Bearer test-kanji");
+    assert.equal(req.method, "GET");
+    kanjiReads++;
+    const data =
+      url.pathname === "/v2/assignments"
+        ? [{ data: { subject_id: 42, srs_stage: 5, hidden: false } }]
+        : [{ id: 42, data: { characters: "音" } }];
+    return json({ data, pages: { next_url: null }, total_count: 1 });
+  }
   if (url.origin === "https://lrclib.net") {
     assert.equal(req.method, "GET");
     if (url.pathname === "/api/search")
@@ -295,6 +306,20 @@ async function test(mf) {
   const first = api(mf, owner);
   const second = api(mf, guest, true);
   const secondDevice = api(mf, another, true);
+  const filtered = await second("wanikani", {
+    enabled: true,
+    token: "test-kanji",
+  });
+  assert.equal(filtered.learned, "音");
+  assert.equal(JSON.stringify(filtered).includes("test-kanji"), false);
+  assert.equal((await first("wanikani", {})).connected, false);
+  assert.equal((await secondDevice("wanikani", {})).learned, "音");
+  assert.equal((await second("wanikani", { enabled: false })).learned, null);
+  assert.equal(
+    (await secondDevice("wanikani", { enabled: true })).learned,
+    "音",
+  );
+  assert.equal(kanjiReads, 2);
   const target = track.first;
   const recording = track.second;
   const ownerPrefs = await first("lyric-preferences", {
@@ -483,6 +508,45 @@ async function test(mf) {
       await new Promise((r) => setTimeout(r, 10));
     assert.ok(predicate());
   }
+  for (const change of [
+    { disconnect: false },
+    { disconnect: true, enabled: false },
+    { disconnect: true, token: "test-kanji" },
+  ])
+    assert.equal(
+      (await request(mf, "/api/wanikani?view=guest", guest, change)).status,
+      400,
+    );
+  assert.equal((await secondDevice("wanikani", {})).learned, "音");
+  assert.equal((await second("wanikani", { enabled: false })).connected, true);
+  await until(() => c.events.some((event) => event.type === "wanikani"));
+  const unlinked = await secondDevice("wanikani", { disconnect: true });
+  assert.equal(unlinked.connected, false);
+  assert.equal(unlinked.learned, null);
+  assert.equal(unlinked.revoked, false);
+  await until(
+    () => b.events.filter((event) => event.type === "wanikani").length === 2,
+  );
+  assert.deepEqual(
+    b.events.filter((event) => event.type === "wanikani"),
+    [{ type: "wanikani" }, { type: "wanikani" }],
+  );
+  assert.equal(
+    a.events.some((event) => event.type === "wanikani"),
+    false,
+  );
+  assert.equal((await second("wanikani", { enabled: true })).connected, false);
+  assert.equal((await second("now")).connected, true);
+  assert.equal(kanjiReads, 2);
+  const relinked = await second("wanikani", {
+    enabled: true,
+    token: "test-kanji",
+  });
+  assert.equal(relinked.learned, "音");
+  assert.equal(kanjiReads, 4);
+  console.log(
+    "✓ WaniKani can pause, disconnect and reconnect independently of Spotify",
+  );
   const advance = (ms) => clock(mf, "guest", ms);
   const command = async (action, position) => {
     assert.equal(
@@ -697,6 +761,7 @@ async function test(mf) {
   );
   const fresh = api(mf, another, true, 1);
   assert.equal((await fresh("now")).connected, false);
+  assert.equal((await fresh("wanikani", {})).connected, false);
   assert.equal((await first("now")).song.id, track.first);
   assert.equal((await first("library"))[0].title, "First");
   assert.equal(
@@ -735,6 +800,8 @@ async function test(mf) {
     ["save", { title: "Stale", plain: "old", target }],
     ["passport", { since: 0, entries: [entry], edition }],
     ["disconnect", erase],
+    ["wanikani", { enabled: true, token: "test-kanji" }],
+    ["wanikani", { disconnect: true }],
   ]) {
     const r = await request(mf, "/api/" + route + "?view=guest", another, data);
     assert.equal(r.status, 401, route + " should reject a stale copy");

@@ -474,6 +474,7 @@ nav:has(#tools:not([hidden])) button {
   font-weight: 550;
   letter-spacing: 0.035em;
 }
+#lines:not(.editing) ruby.learned rt,
 .no-ruby ruby:not(.phonetic) rt {
   display: none;
 }
@@ -834,6 +835,8 @@ dialog input {
   height: 22px;
   accent-color: var(--lime);
 }
+#wanikani-error,
+#wanikani-account-error,
 #save-error,
 #delete {
   color: #ff958f;
@@ -1591,6 +1594,7 @@ footer,
   margin: 0 0 10px;
   gap: 14px;
 }
+#sheet #wanikani-setting,
 #sheet #katakana-setting,
 #sheet #language-setting,
 #sheet #season-setting {
@@ -1603,6 +1607,8 @@ footer,
   align-content: center;
   row-gap: 0;
 }
+#wanikani-setting small,
+#wanikani-count,
 #katakana-setting small,
 #word-effects-setting small,
 #season-setting small {
@@ -1610,6 +1616,200 @@ footer,
   font-size: 13px;
   color: var(--muted);
   margin-top: 3px;
+}
+#wanikani-setting,
+#wanikani-open,
+.wk-token-label,
+.wk-token-label a,
+#wanikani-disconnect {
+  display: flex;
+  align-items: center;
+}
+#wanikani-open {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  align-self: stretch;
+  justify-content: space-between;
+  text-align: left;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: 1.25;
+  padding-block: 10px;
+}
+#wanikani-open svg {
+  color: var(--muted);
+  flex: 0 0 17px;
+  height: 17px;
+}
+#sheet #wanikani-setting .toggle {
+  margin: 0;
+  padding-left: 14px;
+  min-height: 48px;
+}
+#hide-learned {
+  width: 49px;
+}
+#wanikani-setting .toggle,
+#wanikani-account label,
+#wanikani-setting input,
+#wanikani-account input {
+  cursor: pointer;
+}
+.wk-scene {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  border-radius: 17px;
+  isolation: isolate;
+  background: #19224a;
+}
+.wk-scene svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 360 / 124;
+  fill: none;
+  stroke: none;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.wk-scene [lang="ja"] {
+  position: absolute;
+  left: 6.5%;
+  top: 2.9cqw;
+  white-space: nowrap;
+  font:
+    700 8cqw/1.1 "Hiragino Sans",
+    "Noto Sans JP",
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 6px #191b40;
+  color: var(--lime);
+}
+.wk-scene rt {
+  font-size: 0.46em;
+  font-weight: 550;
+  letter-spacing: 0.035em;
+}
+.wk-scene .learned rt {
+  opacity: 0;
+}
+#wanikani-rule {
+  margin: 15px 0 10px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.wk-token-label {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 10px;
+}
+.wk-token-label label {
+  margin: 0;
+}
+.wk-token-label a {
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 550;
+  min-height: 44px;
+  text-decoration: none;
+}
+.wk-token-label svg {
+  width: 15px;
+  height: 15px;
+  stroke-linejoin: round;
+}
+#wanikani-token[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px #ff958f;
+}
+#wanikani-error:not(:empty),
+#wanikani-account-error:not(:empty),
+#wanikani-status {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+#wanikani-status {
+  color: var(--muted);
+  margin-top: 0;
+}
+#wanikani-save:disabled,
+#wanikani-disconnect:disabled {
+  opacity: 0.75;
+}
+#sheet #wanikani-account .toggle {
+  margin: 0;
+  padding: 18px 0;
+}
+#wanikani-disconnect {
+  width: 100%;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px;
+  background: #ffffff09;
+  color: #ff9891;
+}
+#wanikani-status:not([hidden]) + #wanikani-disconnect {
+  margin-top: 16px;
+}
+#wanikani-disconnect svg {
+  width: 19px;
+  height: 19px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wk-scene .wk-claw {
+    transform-origin: 228px 85px;
+    animation: wk-wave 1.1s 0.25s ease-in-out;
+  }
+  .wk-scene rt {
+    transition: opacity 0.25s ease;
+  }
+  .wk-scene[data-demo] .learned rt {
+    animation: wk-read 1.9s ease-in-out;
+  }
+  @keyframes wk-wave {
+    20%,
+    60% {
+      transform: rotate(23deg);
+    }
+    40%,
+    80% {
+      transform: rotate(-12deg);
+    }
+  }
+  @keyframes wk-read {
+    0%,
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}
+@media (max-height: 500px) and (min-width: 540px) {
+  #sheet[data-page="wanikani"] {
+    width: min(100%, 680px);
+  }
+  #wanikani:not([hidden]) {
+    display: grid;
+    grid-template-columns: 0.95fr 1.05fr;
+    column-gap: 18px;
+    align-content: start;
+  }
+  #wanikani-form,
+  #wanikani-account {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+  #wanikani-rule {
+    margin: 10px 0 0;
+    font-size: 14px;
+  }
+  #sheet #wanikani-account .toggle {
+    padding-top: 0;
+  }
 }
 #word-effects-setting {
   display: flex;

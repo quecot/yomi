@@ -10,7 +10,7 @@ const epoch = Number(
 const scope = guest ? "yomi:guest:" : "";
 const version = (n: number) => "yomi:history:" + n + ":";
 const personal =
-  /^(?:reading-sync:|readings:|offset:|version:|lyric-prefs:|yomi:passport:|yomi:carriage:|furigana$|katakana$|word-effects$|word-effect-mode$)/;
+  /^(?:reading-sync:|readings:|offset:|version:|lyric-prefs:|yomi:passport:|yomi:carriage:|wanikani$|furigana$|katakana$|word-effects$|word-effect-mode$)/;
 
 export const profileKey = (key: string) =>
   scope + (epoch && personal.test(key) ? version(epoch) : "") + key;

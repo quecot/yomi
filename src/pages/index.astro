@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 const {version}=JSON.parse(await readFile("public/version.json","utf8"))
 import Sleeve from "../Sleeve.astro"
 import TicketIcon from "../TicketIcon.astro"
+import WaniKaniScene from "../WaniKaniScene.astro"
 import Install from "../Install.astro"
 import Privacy from "../Privacy.astro"
 import PrivacyLink from "../PrivacyLink.astro"
@@ -78,6 +79,35 @@ import { origin } from "../../generated/site"
 <input name="client" id="client" required autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[a-fA-F0-9]{32}" maxlength="32"/>
 <button class="primary">Continuar con Spotify</button>
 </form></section>
+<section id="wanikani" hidden>
+  <h2>WaniKani</h2>
+  <WaniKaniScene/>
+  <p id="wanikani-rule" role="status"></p>
+  <form id="wanikani-form" autocomplete="off">
+    <div class="wk-token-label">
+      <label for="wanikani-token">Token de solo lectura</label>
+      <a href="https://www.wanikani.com/settings/personal_access_tokens" target="_blank" rel="noreferrer">
+        Crear token
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 16 16 4M5 4h11v11"/></svg>
+      </a>
+    </div>
+    <input type="password" id="wanikani-token" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="wanikani-error" />
+    <p id="wanikani-error" role="alert"></p>
+    <button id="wanikani-save" class="primary" type="submit">Conectar</button>
+  </form>
+  <div id="wanikani-account" hidden>
+    <label class="toggle">
+      <span><span id="wanikani-filter">Ocultar lecturas conocidas</span><small id="wanikani-count"></small></span>
+      <input id="wanikani-enabled" type="checkbox" role="switch" aria-labelledby="wanikani-filter" aria-describedby="wanikani-count" />
+    </label>
+    <p id="wanikani-status" role="status" hidden>Activa あ para ver el furigana.</p>
+    <button id="wanikani-disconnect">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 2v3m-3 3h3m14 14v-3m3-3h-3M9 14l-1 1m7-6 1-1M7 11l-3 3a5 5 0 0 0 7 7l3-3m3-5 3-3a5 5 0 0 0-7-7l-3 3"/></svg>
+      <span>Desconectar</span>
+    </button>
+    <p id="wanikani-account-error" role="alert"></p>
+  </div>
+</section>
 <section id="prefs" hidden><h2>Ajustes</h2><button class="row" id="resync">Sincronizar letra</button>
 <button class="row" id="mark-instrumental" hidden>Marcar como «Sin letra»</button>
 <label class="row toggle" id="season-setting" hidden>
@@ -93,6 +123,15 @@ import { origin } from "../../generated/site"
 </label>
 <div id="timing"><label>Adelanto de la letra</label>
 <div class="tune"><button id="minus">−0,1 s</button><button id="offset" aria-label="Restablecer ajuste"></button><button id="plus">+0,1 s</button></div></div>
+<div class="row" id="wanikani-setting">
+  <button id="wanikani-open" aria-controls="wanikani">
+    <span><span id="wanikani-title">Furigana con WaniKani</span><small id="wanikani-note" role="status"></small></span>
+    <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m7 4 6 6-6 6"/></svg>
+  </button>
+  <label class="toggle" hidden>
+    <input id="hide-learned" type="checkbox" role="switch" aria-labelledby="wanikani-title" aria-describedby="wanikani-note"/>
+  </label>
+</div>
 <label class="row toggle" id="katakana-setting"><span>Katakana para otros idiomas<small>Castellano, catalán e inglés</small></span><input id="katakana" type="checkbox" role="switch" /></label>
 <div class="row" id="word-effects-setting">
   <label for="word-effects"><span id="word-effects-title">Efectos de letra</span><small id="word-effects-note">Algunas palabras se animan al sonar</small></label>

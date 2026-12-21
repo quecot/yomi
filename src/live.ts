@@ -8,6 +8,7 @@ import type { PassportDelta } from "./passport-state";
 
 export type PlaybackEvent<State> =
   | { type: "cleared"; epoch: number }
+  | { type: "wanikani" }
   | { type: "permission"; eraseAfter: number }
   | ({ type: "passport" } & PassportDelta)
   | { type: "readings"; target: string; state: ReadingState }

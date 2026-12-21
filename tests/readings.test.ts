@@ -4,11 +4,27 @@ import {
   annotate,
   createConverter,
   hiragana,
+  learnedWord,
   wordSegments,
   type Analyzer,
 } from "../src/readings";
 
 describe("Japanese readings", () => {
+  test("all readings of a word share the same visibility", () => {
+    const learned = new Set("音取時");
+    expect(learnedWord("音楽", learned)).toBe(false);
+    expect(learnedWord("音", learned)).toBe(true);
+    expect(learnedWord("時々", learned)).toBe(true);
+    expect(learnedWord("かな", learned)).toBe(false);
+    const parts = annotate("取り戻す", {
+      tokenize: () => [{ surface_form: "取り戻す", reading: "トリモドス" }],
+    }).filter((part) => part.reading);
+    const hidden = () =>
+      parts.map((part) => learnedWord(part.word ?? part.text, learned));
+    expect(hidden()).toEqual([false, false]);
+    learned.add("戻");
+    expect(hidden()).toEqual([true, true]);
+  });
   test("kanji compounds and okurigana", () => {
     expect(wordSegments("日本語", "ニホンゴ")).toEqual([
       { text: "日本語", reading: "にほんご" },
@@ -85,14 +101,14 @@ describe("Japanese readings", () => {
     });
     for (const two of ["二", "2", "２"]) {
       expect(annotate(two + "人で空", analyzer)).toEqual([
-        { text: two, reading: "ふた" },
-        { text: "人", reading: "り" },
+        { text: two, reading: "ふた", word: two + "人" },
+        { text: "人", reading: "り", word: two + "人" },
         { text: "で" },
         { text: "空", reading: "そら" },
       ]);
       expect(annotate(two + "人組で", analyzer)).toEqual([
-        { text: two, reading: "ふた" },
-        { text: "人組", reading: "りぐみ" },
+        { text: two, reading: "ふた", word: two + "人組" },
+        { text: "人組", reading: "りぐみ", word: two + "人組" },
         { text: "で" },
       ]);
     }

@@ -11,6 +11,7 @@ export const privacy = {
     [
       "Qué se guarda y para qué",
       "Yomi sincroniza tus letras, tiempos, correcciones y ajustes por canción. También guarda tus preferencias de lectura y efectos y los trenes de hasta 128 canciones recientes. Los pasaportes guardan la fecha y la canción de cada primer encuentro y qué diseños te quedan por ver. Se conservan hasta que los borres o desconectes Spotify.",
+      "Yomi guarda el token y el progreso de WaniKani en el servidor y los kanji aprendidos en este dispositivo. Apagar el filtro pausa la sincronización. Desconectar WaniKani borra estos datos de Yomi. Para revocar el token, hazlo en WaniKani.",
     ],
     [
       "Dónde se buscan las letras",
