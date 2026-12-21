@@ -1,4 +1,4 @@
-import { hiragana } from "../src/readings";
+import { hiragana } from "./src/readings";
 import { plan, validTiming } from "./src/sync";
 import { parseLrc, validMarks, type Timing, type WordMark } from "./src/timing";
 

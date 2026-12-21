@@ -1,4 +1,4 @@
-import { hiragana } from "../../src/readings";
+import { hiragana } from "./readings";
 import { validMarks, type Line, type WordMark } from "./timing";
 
 let splitter: Intl.Segmenter | undefined;

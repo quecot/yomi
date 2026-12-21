@@ -1,9 +1,9 @@
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { BunPlugin } from "bun";
-import { version } from "../package.json";
 
-export const root = resolve(import.meta.dir, "..");
+const root = resolve(import.meta.dir, "..");
+
 export const embeddedDictionary: BunPlugin = {
   name: "embedded-ipadic",
   setup(build) {
@@ -30,19 +30,7 @@ export const embeddedDictionary: BunPlugin = {
   },
 };
 
-export async function build(): Promise<void> {
-  await mkdir(join(root, "dist"), { recursive: true });
-  const result = await Bun.build({
-    entrypoints: [join(root, "src/extension.ts")],
-    outdir: join(root, "dist"),
-    naming: "spotify-furigana.js",
-    format: "iife",
-    target: "browser",
-    minify: true,
-    plugins: [embeddedDictionary],
-  });
-  if (!result.success) throw new AggregateError(result.logs, "Build failed");
-  const license = await readFile(join(root, "LICENSE"), "utf8");
+export async function japaneseNotices(): Promise<string> {
   const licenses = [
     ["Kuromoji (Apache-2.0)", "kuromoji/LICENSE-2.0.txt"],
     ["IPADIC dictionary notice", "kuromoji/NOTICE.md"],
@@ -54,16 +42,5 @@ export async function build(): Promise<void> {
     notices.push(
       `${title}\n${"=".repeat(title!.length)}\n${await readFile(join(root, "node_modules", file!), "utf8")}`,
     );
-  const notice = notices.join("\n\n");
-  await Bun.write(join(root, "dist/THIRD_PARTY_NOTICES.txt"), notice);
-  const output = result.outputs[0]!;
-  await Bun.write(
-    output.path,
-    `/*! Spotify Furigana ${version}\n${license}\n${notice.replaceAll("*/", "* /")}\n*/\n${await output.text()}`,
-  );
-  console.log(
-    `Built dist/spotify-furigana.js (${(Bun.file(output.path).size / 1024 / 1024).toFixed(1)} MiB, dictionary included)`,
-  );
+  return notices.join("\n\n");
 }
-
-if (import.meta.main) await build();

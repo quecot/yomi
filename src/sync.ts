@@ -6,7 +6,7 @@ import {
   type Lyrics,
   type Timing,
 } from "./timing";
-import { hiragana } from "../../src/readings";
+import { hiragana } from "./readings";
 import { remapMarks } from "./remap-marks";
 import { estimateLines } from "./line-estimates";
 

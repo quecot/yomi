@@ -10,16 +10,15 @@ Thanks for contributing. Keep pull requests small, focused, and easy to review.
 
 ## Tooling and Environment
 
-- **Bun 1.5.0** is pinned via `packageManager` in the root `package.json`, with **Node.js 24** used for Wrangler and profile integration tests.
-- Install dependencies in both packages:
+- **Bun 1.5.0** is pinned via `packageManager` in `package.json`, with **Node.js 24** used for Wrangler and profile integration tests.
+- Install dependencies from the repository root:
 
 ```sh
 bun install --frozen-lockfile
-cd mobile && bun install --frozen-lockfile
 ```
 
 - Running `bun install` activates **Lefthook** pre-commit hooks (`bun fmt`, `bun run lint:code`, and `bun scripts/check-comments.mjs --staged`).
-- Before opening or merging a PR, run the full check suite from the repository root (with `mobile/wrangler.jsonc` created from `mobile/wrangler.example.jsonc` if needed):
+- Before opening or merging a PR, run the full check suite (with `wrangler.jsonc` created from `wrangler.example.jsonc` if needed):
 
 ```sh
 bun run release:check

@@ -1,4 +1,4 @@
-import { build as buildDesktop, embeddedDictionary } from "../scripts/build";
+import { embeddedDictionary, japaneseNotices } from "./scripts/japanese";
 import { englishDictionary, englishNotices } from "./scripts/english";
 import { cast } from "./src/passengers/catalogue";
 import { translations } from "./src/locales/catalog";
@@ -38,7 +38,7 @@ if (import.meta.main) {
     !/^[a-z0-9.-]+$/.test(host) ||
     new URL("https://" + host).hostname !== host
   )
-    throw new Error("Set a custom domain in mobile/wrangler.jsonc.");
+    throw new Error("Set a custom domain in wrangler.jsonc.");
   const origin = "https://" + host;
   const privacyContact = config.vars?.PRIVACY_CONTACT ?? "";
   if (privacyContact) {
@@ -65,9 +65,7 @@ export const providerHeaders = { "User-Agent": "Yomi/1.0 (" + origin + ")" };
 `,
   );
   await mkdir("public", { recursive: true });
-  await syncLicense("../LICENSE", "public");
-  if (!(await Bun.file("../dist/THIRD_PARTY_NOTICES.txt").exists()))
-    await buildDesktop();
+  await syncLicense("LICENSE", "public");
   const icon = Buffer.from(await Bun.file("icon.svg").text());
   for (const size of [180, 192, 512])
     await sharp(icon)
@@ -98,8 +96,7 @@ export const providerHeaders = { "User-Agent": "Yomi/1.0 (" + origin + ")" };
   await pruneStaleEnglishBundles("public", phonetics);
   await Bun.write(
     "public/THIRD_PARTY_NOTICES.txt",
-    (await Bun.file("../dist/THIRD_PARTY_NOTICES.txt").text()) +
-      (await englishNotices()),
+    (await japaneseNotices()) + "\n\n" + (await englishNotices()),
   );
   await Bun.write(
     "public/manifest.webmanifest",

@@ -90,7 +90,7 @@ test("built mobile public/LICENSE.txt matches root LICENSE when public/ exists",
   if (!existsSync(publicDir)) return;
   const publicLicense = resolve(publicDir, "LICENSE.txt");
   expect(existsSync(publicLicense)).toBe(true);
-  const rootLicense = resolve(import.meta.dir, "../LICENSE");
+  const rootLicense = resolve(import.meta.dir, "LICENSE");
   expect(await Bun.file(publicLicense).text()).toBe(
     await Bun.file(rootLicense).text(),
   );

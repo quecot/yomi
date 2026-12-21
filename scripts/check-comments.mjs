@@ -18,14 +18,12 @@ const JS_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
 
 const IGNORED_PREFIXES = [
   "dist/",
-  "mobile/dist/",
-  "mobile/public/",
-  "mobile/generated/",
-  "mobile/.astro/",
-  "mobile/.wrangler/",
+  "public/",
+  "generated/",
+  ".astro/",
+  ".wrangler/",
   "releases/",
   "node_modules/",
-  "mobile/node_modules/",
 ];
 
 const JS_MIME_TYPES = new Set([

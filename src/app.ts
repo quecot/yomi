@@ -66,7 +66,7 @@ import {
   type Song,
   type Line,
 } from "./timing";
-import { hasKanji, hiragana, type Segment } from "../../src/readings";
+import { hasKanji, hiragana, type Segment } from "./readings";
 declare const KANA_URL: string;
 declare const ENGLISH_URL: string;
 declare const WORD_EFFECTS_URL: string;

@@ -81,7 +81,7 @@ test("pruneStaleEnglishBundles removes only stale hashed bundles and syncLicense
       "word-effects-1234.js",
     ]);
 
-    const licenseSrc = resolve(import.meta.dir, "../LICENSE");
+    const licenseSrc = resolve(import.meta.dir, "LICENSE");
     await syncLicense(licenseSrc, pubDir);
     expect(existsSync(join(pubDir, "LICENSE.txt"))).toBe(true);
     expect(readFileSync(join(pubDir, "LICENSE.txt"), "utf8")).toBe(

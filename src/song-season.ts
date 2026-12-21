@@ -1,4 +1,4 @@
-import { hiragana } from "../../src/readings";
+import { hiragana } from "./readings";
 import type { Season } from "./daylight";
 import { active, type Line, type WordMark } from "./timing";
 import { createWordClock, type WordClock } from "./word-clock";

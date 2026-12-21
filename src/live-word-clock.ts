@@ -1,4 +1,4 @@
-import type { Segment } from "../../src/readings";
+import type { Segment } from "./readings";
 import type { Corrections } from "./reading-state";
 import type { Line } from "./timing";
 import { createWordClock, type WordClock } from "./word-clock";

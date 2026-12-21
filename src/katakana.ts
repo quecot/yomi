@@ -1,4 +1,4 @@
-import { hasKanji, type Segment } from "../../src/readings";
+import { hasKanji, type Segment } from "./readings";
 import { isRestMarker } from "./rests";
 
 export type LyricLanguage = "es" | "ca" | "en";

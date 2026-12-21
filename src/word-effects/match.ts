@@ -1,4 +1,4 @@
-import { hiragana } from "../../../src/readings";
+import { hiragana } from "../readings";
 import { lyricLanguage } from "../katakana";
 import { isRestMarker } from "../rests";
 import type { Line } from "../timing";

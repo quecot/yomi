@@ -1,14 +1,21 @@
 node_modules/
 dist/
+public/
+generated/
+.astro/
+.wrangler/
+worker-configuration.d.ts
+wrangler.jsonc
 .DS_Store
 .env
 .env.*
 .dev.vars*
-.wrangler/
 *.pem
 *.p8
 *.key
 *.p12
 *.mobileprovision
 *.log
+# Local timing benchmarks may include full lyrics and listening data.
+*.jsonl
 releases/

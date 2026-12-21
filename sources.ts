@@ -1,4 +1,4 @@
-import { hasKanji } from "../src/readings";
+import { hasKanji } from "./src/readings";
 import { providerHeaders as headers } from "./generated/site";
 import { withWordSync } from "./lyricsfile";
 

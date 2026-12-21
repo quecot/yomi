@@ -1,5 +1,5 @@
-import { createConverter } from "../../src/readings";
-import { loadTokenizer } from "../../src/dictionary";
+import { createConverter } from "./readings";
+import { loadTokenizer } from "./dictionary";
 const convert = createConverter(loadTokenizer);
 self.onmessage = async ({ data: { id, lines } }) => {
   try {

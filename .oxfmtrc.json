@@ -9,15 +9,12 @@
   "endOfLine": "lf",
   "ignorePatterns": [
     "dist/**",
-    "mobile/dist/**",
-    "mobile/public/**",
-    "mobile/generated/**",
-    "mobile/.astro/**",
-    "mobile/.wrangler/**",
+    "public/**",
+    "generated/**",
+    ".astro/**",
+    ".wrangler/**",
     "releases/**",
     "node_modules/**",
-    "mobile/node_modules/**",
-    "bun.lock",
-    "mobile/bun.lock"
+    "bun.lock"
   ]
 }
