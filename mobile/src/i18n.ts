@@ -19,8 +19,6 @@ export function t(key: Message, params?: Params) {
     : text;
 }
 
-// These three values are also persisted protocol identifiers. Never change
-// saved data, track titles or provider names in order to translate the UI.
 export function sourceLabel(source: string) {
   if (
     source === "Personal" ||
@@ -43,9 +41,6 @@ export function seconds(ms: number) {
   return t("{seconds} s", { seconds: (ms > 0 ? "+" : "") + n });
 }
 
-// Bind only strings from the untouched, static shell, before playback,
-// search results, lyrics, names or user edits are inserted. Keep the text
-// nodes themselves so changing language leaves SVGs and handlers intact.
 export function localize(changed: () => void) {
   const bindings: (() => void)[] = [];
   const message = (key: string): key is Message =>
@@ -102,9 +97,7 @@ export function localize(changed: () => void) {
     try {
       if (choice) localStorage.setItem(preferenceKey, choice);
       else localStorage.removeItem(preferenceKey);
-    } catch {
-      /* The selection still works in this tab. */
-    }
+    } catch {}
     apply(choice);
   };
   window.addEventListener("languagechange", () => {

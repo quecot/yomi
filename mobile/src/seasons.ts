@@ -12,8 +12,6 @@ import {
   type Random,
 } from "./ink";
 
-// Small silhouettes with a lit and a shaded face. The same marks appear
-// on the branch and on the leaves and petals that turn in the wind.
 function petal(c: Pen, face: string, edge: string) {
   c.beginPath();
   c.moveTo(0, 0);
@@ -85,7 +83,6 @@ function bough(ratio: number, sky: Daylight, random: Random) {
   ] as const) {
     taper(c, branch, x, y, cx, cy, tx, ty, r, 1.2);
     if (winter && r >= 4.2) {
-      // Snow settles on the upper face of a branch, tapering at its tip.
       const drift = mix(sky.p.snow, sky.p.far, 0.29);
       taper(
         c,
@@ -172,7 +169,6 @@ function bough(ratio: number, sky: Daylight, random: Random) {
   return sheet;
 }
 
-// Two rolling banks with broad tufts of grass and soft winter snow.
 function reeds(
   width: number,
   ratio: number,
@@ -244,8 +240,6 @@ function reeds(
   return sheet;
 }
 
-// The masks are baked once. A petal turns edge-on, then opens to show
-// its paler underside. Snow near the lens has a soft, out-of-focus edge.
 function sprite(sky: Daylight, back: boolean) {
   const { pen: c, sheet } = surface(24, 24, 2);
   const palette = tones(sky);
@@ -316,8 +310,6 @@ function drift(
         wave = m.a + time,
         z = m.depth;
       if (summer) {
-        // Fireflies gather at dusk. During the day there are only a few
-        // specks of pollen rising in the light above the reeds.
         const flicker =
           0.5 + 0.5 * Math.sin(wave * 1.58 + Math.sin(wave * 0.41));
         const radius = m.size * (8 + 8 * flicker);
@@ -350,16 +342,12 @@ function drift(
         }
         continue;
       }
-      // Use song time for gravity, the integral of train speed for parallax.
-      // A sinusoidal crosswind and a little lift just behind the train.
       const fall = winter ? 24 : spring ? 18 : 21;
       const travel = time * (0.57 + z * 0.65);
       const sway =
         Math.sin(wave * 1.35) * (winter ? 3 : 12) + Math.cos(wave * 0.69) * 9;
       const wind = (breeze + sway) * z;
       const x = wrap(m.x - d * z * 0.92 + wind + travel * 4, w + 48) - 24;
-      // Distant leaves finish their flight on the water, while the ones
-      // in the foreground cross the bridge and catch the train's wake.
       const land = !near && !winter;
       const water = h * (0.538 + z * 0.158);
       const drift = fall * 1.4;
@@ -458,7 +446,6 @@ function drift(
 
 function dragonflies(c: Pen, t: number, w: number, h: number, sky: Daylight) {
   if (sky.season !== "summer" || sky.light < 0.05) return;
-  // Two dragonflies dart over the sunlit water, hover, then dart again.
   c.save();
   c.globalAlpha = sky.light;
   for (let i = 0; i < 2; i++) {

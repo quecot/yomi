@@ -28,9 +28,12 @@ export function finish(rider: Pick<Rider, "id">, look: number) {
   return rarity(rider.id);
 }
 
-// A moving highlight cut into the enamel around the pane, not across the
-// face. Every light follows the playhead, including pause, seek and replay.
-export function windowTrim(c: Pen, rider: Pick<Rider, "id">, look: number, t: number) {
+export function windowTrim(
+  c: Pen,
+  rider: Pick<Rider, "id">,
+  look: number,
+  t: number,
+) {
   const style = finish(rider, look);
   if (style === "regular") return;
   const [base, light] = trims[style];
@@ -51,7 +54,6 @@ export function windowTrim(c: Pen, rider: Pick<Rider, "id">, look: number, t: nu
   c.stroke();
   c.restore();
   if (holiday) {
-    // Tiny bulbs on the metal lip, clear of ears and headdresses.
     for (let j = -2; j <= 2; j++) {
       const x = j * 5.8,
         y = -12.95 + (Math.abs(j) === 2 ? 0.36 : 0);
@@ -90,7 +92,9 @@ export function windowTrim(c: Pen, rider: Pick<Rider, "id">, look: number, t: nu
 
 export function windowGlass(c: Pen, light: number, center = 0) {
   return ramp(
-    c, center - 14.5, center + 14.5,
+    c,
+    center - 14.5,
+    center + 14.5,
     mix("#dc824c", "#3e82b3", light),
     mix("#ffca71", "#95dee7", light),
     mix("#ffecae", "#e0f7da", light),
@@ -107,7 +111,6 @@ export function drawSeat(c: Pen, id: Passenger, look: number, t: number) {
   c.restore();
 }
 
-// A single lime glint runs over the rim when a new ticket is stamped.
 function firstRide(c: Pen, progress: number) {
   c.save();
   c.globalAlpha *= Math.sin(Math.PI * progress);
@@ -118,18 +121,20 @@ function firstRide(c: Pen, progress: number) {
   c.setLineDash([26, 84.5]);
   c.lineDashOffset = 26 - progress * 139;
   c.stroke();
-  for (const [x, y, delay] of [[-13, -14, 0], [12, -13, .2], [16, 7, .42]]) {
-    const p = (progress - delay) / .55;
+  for (const [x, y, delay] of [
+    [-13, -14, 0],
+    [12, -13, 0.2],
+    [16, 7, 0.42],
+  ]) {
+    const p = (progress - delay) / 0.55;
     if (p <= 0 || p >= 1) continue;
     const r = 5.8 * Math.sin(Math.PI * p);
     sparkle(c, x, y - p * 4, r, "#d9fe75");
-    sparkle(c, x, y - p * 4, r * .64, "#fffff2");
+    sparkle(c, x, y - p * 4, r * 0.64, "#fffff2");
   }
   c.restore();
 }
 
-// Carriage coordinates shared by the passengers, the return stamp and the
-// small clear patches in the lyric backdrop.
 export const seatWindows = {
   left: { x: 54.5, y: -44.5, bit: 1 },
   right: { x: 94.5, y: -44.5, bit: 2 },
@@ -151,8 +156,7 @@ export function drawPassengers(
     c.translate(x, y);
     drawSeat(c, rider.id, look, age);
     windowTrim(c, rider, look, age);
-    if (discovery && (discovery.sides & bit))
-      firstRide(c, discovery.progress);
+    if (discovery && discovery.sides & bit) firstRide(c, discovery.progress);
     c.restore();
   }
 }

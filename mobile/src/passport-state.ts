@@ -5,8 +5,6 @@ import { liveries } from "./liveries";
 
 export type PassengerId = keyof typeof roster;
 
-// A souvenir records the costume *shown*, not the underlying random roll.
-// Preserve the local clock and scenery even after a timezone or season change.
 export type Encounter = {
   id: PassengerId;
   look: number;
@@ -22,7 +20,6 @@ export type Encounter = {
 export type PassportDelta = {
   version: number;
   entries: Encounter[];
-  // Full list for this revision, including when only a read has changed.
   unread?: string[];
   paints?: Record<string, number>;
   edition?: number;
@@ -50,14 +47,15 @@ export function validSlot(key: unknown): key is string {
   if (typeof key !== "string") return false;
   const [id, digit] = key.split(":");
   const look = Number(digit);
-  return Object.hasOwn(roster, id) &&
-    Number.isInteger(look) && look >= 0 &&
+  return (
+    Object.hasOwn(roster, id) &&
+    Number.isInteger(look) &&
+    look >= 0 &&
     (look <= roster[id as PassengerId] || look === 5) &&
-    key === slot(id as PassengerId, look);
+    key === slot(id as PassengerId, look)
+  );
 }
 
-// Earlier installed PWAs strictly validate the nine ticket fields. Send
-// the new colours alongside them until those clients have updated as well.
 export function passportWire({
   version,
   entries,

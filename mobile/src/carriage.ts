@@ -3,23 +3,20 @@ import { board, validTicket, type Carriage } from "./boarding";
 import type { Random } from "./ink";
 export { board, liveries, coats, type Carriage } from "./boarding";
 
-// A tab can still render a train with a previous Worker or without storage.
-// Once a player snapshot is available, its draw wins over a local ticket.
 export function ticketBook(
   storage: Pick<Storage, "getItem" | "setItem"> | undefined,
 ) {
   const memory = new Map<string, Carriage>();
   function save(id: string, car: Carriage) {
     try {
-      storage?.setItem(profileKey("yomi:carriage:v1:" + id), JSON.stringify(car));
-    } catch {
-      /* The in-memory ticket still works until this page closes. */
-    }
+      storage?.setItem(
+        profileKey("yomi:carriage:v1:" + id),
+        JSON.stringify(car),
+      );
+    } catch {}
   }
   function accept(id: string, incoming: unknown) {
     if (!id || !validTicket(incoming)) return;
-    // Repeated samples contain freshly deserialized objects. Preserve identity
-    // so they don't restart the encounter clock, repaint the car or flash it.
     const current = memory.get(id);
     if (
       current &&
@@ -48,9 +45,7 @@ export function ticketBook(
     try {
       const value = storage?.getItem(key);
       if (value) stored = JSON.parse(value);
-    } catch {
-      /* Corrupt or unavailable session storage. */
-    }
+    } catch {}
     const car = validTicket(stored) ? stored : board(previous, random);
     memory.set(id, car);
     if (car !== stored) save(id, car);

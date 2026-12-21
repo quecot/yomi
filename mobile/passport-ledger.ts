@@ -6,8 +6,6 @@ import {
   type PassportDelta,
 } from "./src/passport-state";
 
-// Only a validated build-time number selects the collection. Client input
-// can never choose a table. Edition zero keeps the original table name.
 function collection(edition: number) {
   if (!validPassportEdition(edition))
     throw RangeError("Invalid passport edition");
@@ -19,17 +17,18 @@ export function createPassport(sql: SqlStorage, edition = 0) {
     slot TEXT PRIMARY KEY, seen INTEGER NOT NULL, ticket TEXT NOT NULL,
     revision INTEGER NOT NULL, unread INTEGER NOT NULL DEFAULT 0
   )`);
-  // The old PWA kept read receipts only in memory. Existing tickets start
-  // read so that upgrading never announces the entire collection.
-  const columns = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
+  const columns = sql
+    .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+    .toArray();
   if (!columns.some(({ name }) => name === "unread"))
-    sql.exec(`ALTER TABLE ${table} ADD COLUMN unread INTEGER NOT NULL DEFAULT 0`);
+    sql.exec(
+      `ALTER TABLE ${table} ADD COLUMN unread INTEGER NOT NULL DEFAULT 0`,
+    );
   sql.exec(
     `CREATE INDEX IF NOT EXISTS ${table}_revision ON ${table}(revision)`,
   );
 }
 
-// A cold player only needs the outfits and local calendar, never the songs.
 export function boardingHistory(sql: SqlStorage, edition = 0) {
   return sql
     .exec<{ slot: string; seen: number; zone: number }>(
@@ -42,8 +41,6 @@ export function boardingHistory(sql: SqlStorage, edition = 0) {
     });
 }
 
-// A synchronous turn on the owner's existing object serializes concurrent
-// devices. An older offline sighting wins. A tie keeps the first saved ticket.
 export function stampPassport(
   sql: SqlStorage,
   request: PassportRequest,
@@ -77,7 +74,6 @@ export function stampPassport(
       changed.push(entry);
       response.set(key, entry);
     } else {
-      // A retried POST may have lost the response containing the actual winner.
       const row = sql
         .exec<{
           ticket: string;
@@ -86,15 +82,15 @@ export function stampPassport(
       response.set(key, JSON.parse(row.ticket));
     }
   }
-  // Only insertion creates a reminder. Neither retries nor a better first
-  // sighting from an offline device can turn a read design back into a new one.
   let readChanged = false;
   for (const key of request.read ?? []) {
-    const rows = sql.exec(
-      `UPDATE ${table} SET unread=0, revision=? WHERE slot=? AND unread=1 RETURNING slot`,
-      version + 1,
-      key,
-    ).toArray();
+    const rows = sql
+      .exec(
+        `UPDATE ${table} SET unread=0, revision=? WHERE slot=? AND unread=1 RETURNING slot`,
+        version + 1,
+        key,
+      )
+      .toArray();
     if (rows.length) readChanged = true;
   }
   if (version !== request.since) {
@@ -102,7 +98,10 @@ export function stampPassport(
       .exec<{
         slot: string;
         ticket: string;
-      }>(`SELECT slot,ticket FROM ${table} WHERE revision > ?`, request.since > version ? 0 : request.since)
+      }>(
+        `SELECT slot,ticket FROM ${table} WHERE revision > ?`,
+        request.since > version ? 0 : request.since,
+      )
       .toArray())
       response.set(row.slot, JSON.parse(row.ticket));
   }
@@ -110,8 +109,10 @@ export function stampPassport(
   const delta: PassportDelta = {
     version: next,
     entries: [...response.values()],
-    unread: sql.exec<{ slot: string }>(`SELECT slot FROM ${table} WHERE unread=1`)
-      .toArray().map(({ slot }) => slot),
+    unread: sql
+      .exec<{ slot: string }>(`SELECT slot FROM ${table} WHERE unread=1`)
+      .toArray()
+      .map(({ slot }) => slot),
   };
   if (edition) delta.edition = edition;
   return { delta, changed, readChanged };

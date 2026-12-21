@@ -72,7 +72,6 @@ function star(c: Pen, x: number, y: number, r: number, paint: Paint) {
   path(c, paint, vertices);
 }
 
-// The front part of the ring crosses the globe. The back part tucks behind it.
 function saturn(c: Pen, t: number) {
   c.save();
   c.translate(0, -10.4);
@@ -133,7 +132,6 @@ function school(c: Pen, t: number) {
     path(c, "#fffdf2", [0, 6.72, 5.59, 5.21, 3.33, 8.13]);
     box(c, 5.42, 5.19, 2.23, 5.41, 1.1, "#ee403c");
   });
-  // Pump the pencil up and down with the right wing.
   c.save();
   c.translate(9.95, 4.3 + 0.6 * wave(t, 2));
   c.rotate(0.25 + 0.12 * wave(t, 2, 0.9));
@@ -213,7 +211,6 @@ function owl(c: Pen, look: number, t: number) {
   if (look === 5) {
     school(c, t);
   } else if (reading) {
-    // Slouched beret and a book held open by the tips of both wings.
     oval(c, -2, -10.6, 8.23, 3.46, "#167866", -0.19);
     oval(c, -2.5, -11.28, 7.28, 2.73, "#33b982", -0.19);
     taper(c, "#167866", -1.37, -13.2, -1.4, -14.8, -0.21, -15, 0.65, 0.43);
@@ -314,7 +311,6 @@ function pumpkin(c: Pen, t: number) {
     oval(c, 2.48, 0.04, 3.33, 4.54, "#ff801a", 0.03);
   });
   oval(c, 0, 0, 3.24, 4.72, "#ff9815");
-  // The exposed candlelight ripples through the cutouts.
   const flame = ramp(
     c,
     -3,
@@ -369,7 +365,6 @@ function bat(c: Pen, look: number, t: number) {
           : "#ab96f1";
   const beat = wave(t, music ? 1 : 4);
   if (hanging) {
-    // Swing from the rail, with both feet fixed at the pivot.
     both(c, () => box(c, 8.5, -17.6, 1.22, 3.65, 0.43, ink));
     box(c, -10.75, -14.93, 21.5, 1.6, 0.8, "#f09b36");
     box(c, -10.65, -14.92, 21.3, 0.73, 0.37, "#ffe788");
@@ -437,7 +432,6 @@ function bat(c: Pen, look: number, t: number) {
   if (look === 5) {
     pumpkin(c, t);
   } else if (hanging) {
-    // Crossed wingtips, tucked just below the chin.
     both(c, () => {
       oval(c, 5.34, 8.15, 5.12, 2.46, "#43376b", -0.44);
       taper(c, "#8671c8", 7, 7.65, 4.7, 9.31, 0.62, 9.5, 0.93, 0.31);

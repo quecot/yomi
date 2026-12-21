@@ -17,8 +17,6 @@ const priority = [
   "secret",
 ];
 
-// Decide against the pre-boarding passport. A debut in an unusual outfit
-// still introduces a passenger. Each window earns at most one ticket.
 export function encounters(
   entries: Encounter[],
   known: ReadonlyMap<string, Encounter>,
@@ -27,8 +25,6 @@ export function encounters(
 ) {
   const fresh: Ticket[] = [];
   const saved = Array.from(known.values());
-  // A quick skip can overtake the upload of the preceding discovery.
-  // A delayed carriage on a second song must not issue more tickets.
   const recent = saved.filter(
     (p) => entries.length && Math.abs(entries[0].at - p.at) < encounterInterval,
   );
@@ -39,7 +35,6 @@ export function encounters(
   for (const entry of entries) {
     const key = keyOf(entry);
     const old = known.get(key);
-    // A second device may have stamped these same windows just before us.
     if (
       !old ||
       (concurrent.has(key) &&
@@ -88,8 +83,10 @@ function label({ entry, first }: Ticket) {
     : t("Diseño de temporada");
 }
 
-const fullTitle = (entry: Encounter) => title({ entry, first: entry.look !== 0 });
-const announcement = (item: Ticket) => label(item) + " · " + fullTitle(item.entry);
+const fullTitle = (entry: Encounter) =>
+  title({ entry, first: entry.look !== 0 });
+const announcement = (item: Ticket) =>
+  label(item) + " · " + fullTitle(item.entry);
 
 function art(width: number, height: number) {
   const canvas = document.createElement("canvas");
@@ -99,8 +96,6 @@ function art(width: number, height: number) {
   return canvas;
 }
 
-// The window occupies 40 × 32 units. Give the glints a transparent margin
-// without changing the layout or the apparent size of the passenger.
 const ticketWidth = 60;
 function ticketWindow() {
   const canvas = art(ticketWidth * 5, ticketWidth * 4);
@@ -112,7 +107,10 @@ function ticketWindow() {
 export function passengerNotice(
   reduced: MediaQueryList,
   open: (id: Encounter["id"], look: number) => void,
-  { unread, tickets }: {
+  {
+    unread,
+    tickets,
+  }: {
     unread: ReadonlySet<string>;
     tickets: ReadonlyMap<string, Encounter>;
   },
@@ -125,11 +123,9 @@ export function passengerNotice(
   const header = nav.parentElement!;
   const card = document.createElement("div");
   card.id = "ride-ticket";
-  // Keep both buttons inside the toolbar. An outside pointerdown collapses
-  // it before iOS dispatches the tap, even if the target is visually inside.
   const peeks = document.createElement("div");
   peeks.id = "ride-peeks";
-  const shortcuts = ["ride-peek", "ride-peek-2"].map(id => {
+  const shortcuts = ["ride-peek", "ride-peek-2"].map((id) => {
     const button = document.createElement("button");
     button.type = "button";
     button.id = id;
@@ -166,27 +162,23 @@ export function passengerNotice(
     (toggle.hidden ? library : toggle).focus({ preventScroll: true });
   }
   function inspect({ id, look }: Encounter) {
-    // The clicked button disappears on read. Leave the dialog a persistent
-    // place to restore focus, including when it was the very last ticket.
     focusToolbar();
     dismiss();
     open(id, look);
   }
-  // An older encounter can arrive from an offline player. Recheck the
-  // winning song, not just the original owner of this window.
   function pendingHere(entry: Encounter) {
     const key = keyOf(entry);
     return unread.has(key) && tickets.get(key)?.track === entry.track;
   }
   function reminder(riders?: Encounter[]) {
     if (riders) onboard = riders;
-    if (items.some(item => !pendingHere(item.entry))) {
+    if (items.some((item) => !pendingHere(item.entry))) {
       dismiss();
       return;
     }
-    // Preserve seat identity while a finger is down. If another device
-    // reads the left ticket, the left button must never open the right one.
-    const current = onboard.map(entry => pendingHere(entry) ? entry : undefined);
+    const current = onboard.map((entry) =>
+      pendingHere(entry) ? entry : undefined,
+    );
     const here = current.filter(Boolean).length;
     const count = unread.size;
     header.toggleAttribute("data-new-ride", count > 0);
@@ -209,9 +201,12 @@ export function passengerNotice(
         button.removeAttribute("aria-label");
         return;
       }
-      button.setAttribute("aria-label", t("Ver billete de {name}", {
-        name: fullTitle(entry),
-      }));
+      button.setAttribute(
+        "aria-label",
+        t("Ver billete de {name}", {
+          name: fullTitle(entry),
+        }),
+      );
       button.onclick = () => inspect(entry);
       if (button.dataset.picture !== keyOf(entry)) {
         button.dataset.picture = keyOf(entry);
@@ -236,9 +231,10 @@ export function passengerNotice(
     Array.from(card.children).forEach((button, i) => {
       const item = items[i];
       button.querySelector("small")!.textContent = label(item);
-      button.querySelector("strong")!.textContent = items.length > 1
-        ? portraitName(portraits[item.entry.id].name)
-        : title(item);
+      button.querySelector("strong")!.textContent =
+        items.length > 1
+          ? portraitName(portraits[item.entry.id].name)
+          : title(item);
       button.setAttribute("aria-label", announcement(item));
     });
     if (items.length) live.textContent = items.map(announcement).join(". ");
@@ -258,7 +254,10 @@ export function passengerNotice(
       if (!reduced.matches && age < ms) animation = requestAnimationFrame(tick);
     }
     function expire() {
-      if (!card.hidden && (card.matches(":active") || card.contains(document.activeElement))) {
+      if (
+        !card.hidden &&
+        (card.matches(":active") || card.contains(document.activeElement))
+      ) {
         timer = window.setTimeout(expire, 350);
         return;
       }
@@ -335,8 +334,6 @@ export function passengerNotice(
     live.textContent = t("Reencuentro") + " · " + title({ entry, first: true });
     glint.hidden = false;
     let progress = 0;
-    // Resizing can move the song between the toolbar and the desktop deck
-    // during the notice. Only the toolbar has a thumbnail.
     const draw = (q: number) => {
       progress = q;
       if (!header.contains(cover)) return;
@@ -347,7 +344,8 @@ export function passengerNotice(
         c.clearRect(0, 0, glint.width, glint.height);
         return;
       }
-      const radius = parseFloat(window.getComputedStyle(cover).borderTopLeftRadius) || 0;
+      const radius =
+        parseFloat(window.getComputedStyle(cover).borderTopLeftRadius) || 0;
       const pixelsX = Math.round(bounds.width * 4);
       const pixelsY = Math.round(bounds.height * 4);
       if (glint.width !== pixelsX) glint.width = pixelsX;
@@ -359,9 +357,11 @@ export function passengerNotice(
       reflection(c, entry, q, { width, height, top, radius });
       c.restore();
     };
-    // Also refit the static reflection when reduced motion is on.
     const fit = () => draw(progress);
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : undefined;
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(fit)
+        : undefined;
     observer?.observe(glint);
     window.addEventListener("resize", fit);
     stopReflection = () => {

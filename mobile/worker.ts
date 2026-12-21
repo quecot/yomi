@@ -1,18 +1,37 @@
 import { analyze } from "./references";
-import { clearProfile, permissionCheck, permissionRetry, reconnectWindow } from "./profile-lifetime";
+import {
+  clearProfile,
+  permissionCheck,
+  permissionRetry,
+  reconnectWindow,
+} from "./profile-lifetime";
 import { validTrack, type RequestTrack } from "./alignment";
 import { originalText, plan, validTiming } from "./src/sync";
 import { parseLrc, type Timing } from "./src/timing";
 import { alternatives, lrclibLrc } from "./sources";
 import { playbackCommand } from "./commands";
-import { boardingHistory, createPassport, stampPassport } from "./passport-ledger";
-import { passportRequest, passportWire, type PassportRequest } from "./src/passport-state";
 import {
-  mergeReadings, readingRequest, type ReadingRequest, type ReadingState,
+  boardingHistory,
+  createPassport,
+  stampPassport,
+} from "./passport-ledger";
+import {
+  passportRequest,
+  passportWire,
+  type PassportRequest,
+} from "./src/passport-state";
+import {
+  mergeReadings,
+  readingRequest,
+  type ReadingRequest,
+  type ReadingState,
 } from "./src/reading-state";
 import {
-  lyricPreferenceRequest, mergeLyricPreferences, validLyricChoice,
-  type LyricPreferenceRequest, type LyricPreferences,
+  lyricPreferenceRequest,
+  mergeLyricPreferences,
+  validLyricChoice,
+  type LyricPreferenceRequest,
+  type LyricPreferences,
 } from "./src/lyric-preferences";
 import { recordingTempo } from "./tempo";
 import { isSeason, songSeason } from "./src/song-season";
@@ -46,12 +65,15 @@ async function sign(secret: string, payload: string) {
     await crypto.subtle.sign("HMAC", key, bytes("yomi-session:" + payload)),
   );
 }
-// The original password, cookie format and Durable Object name remain valid.
-// Only a verified session selects a player. A URL or request body never can.
 type Profile = "owner" | "guest";
 function guestSecret(env: Secrets) {
   const value = env.GUEST_PASSWORD;
-  return value && value.length >= 16 && value.length <= 200 && value !== env.PASSWORD ? value : undefined;
+  return value &&
+    value.length >= 16 &&
+    value.length <= 200 &&
+    value !== env.PASSWORD
+    ? value
+    : undefined;
 }
 async function login(pass: string, env: Secrets) {
   const guest = guestSecret(env);
@@ -61,18 +83,24 @@ async function login(pass: string, env: Secrets) {
   ]);
   if (!isOwner && !(guest && isGuest)) return;
   const profile: Profile = isOwner ? "owner" : "guest";
-  const payload = [isOwner ? "o" : "g", Date.now() + 15552000000, random()].join(".");
+  const payload = [
+    isOwner ? "o" : "g",
+    Date.now() + 15552000000,
+    random(),
+  ].join(".");
   const signature = await sign(isOwner ? env.PASSWORD : guest!, payload);
   return { profile, cookie: payload + "." + signature };
 }
 async function session(req: Request, env: Secrets) {
-  const match = req.headers.get("Cookie")?.match(
-    /(?:^|; *)__Host-yomi=((?:([og])\.)?(\d{13})(?:\.([\w-]{43}))?)\.([\w-]{43})(?:;|$)/,
-  );
+  const match = req.headers
+    .get("Cookie")
+    ?.match(
+      /(?:^|; *)__Host-yomi=((?:([og])\.)?(\d{13})(?:\.([\w-]{43}))?)\.([\w-]{43})(?:;|$)/,
+    );
   if (!match || !!match[2] !== !!match[4] || +match[3] <= Date.now()) return;
   const profile: Profile = match[2] === "g" ? "guest" : "owner";
   const key = profile === "guest" ? guestSecret(env) : env.PASSWORD;
-  if (key && await equal(match[5], await sign(key, match[1])))
+  if (key && (await equal(match[5], await sign(key, match[1]))))
     return { profile, expires: +match[3], tag: match[4] ?? match[5] };
 }
 function redirect(location: string, cookie?: string, handoff?: string) {
@@ -88,8 +116,10 @@ function redirect(location: string, cookie?: string, handoff?: string) {
   if (handoff !== undefined)
     headers.append(
       "Set-Cookie",
-      "__Host-yomi-return=" + handoff +
-        "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=" + (handoff ? 600 : 0),
+      "__Host-yomi-return=" +
+        handoff +
+        "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=" +
+        (handoff ? 600 : 0),
     );
   return new Response(null, { status: 303, headers });
 }
@@ -121,17 +151,19 @@ type Playback = {
   imageLarge?: string;
   at: number;
 };
-// A player can repeat its last snapshot or advance along the old timeline
-// while Spotify applies a seek. An unrelated position is a native seek.
 function seekEcho(next: Playback, target: Playback, before: Playback[]) {
   const elapsed = (song: Playback) => Math.max(0, next.at - song.at);
   const advance = target.playing ? elapsed(target) : 0;
-  const error = Math.abs(next.position - Math.min(target.duration, target.position + advance));
+  const error = Math.abs(
+    next.position - Math.min(target.duration, target.position + advance),
+  );
   if (error <= (target.playing ? 320 : 0)) return false;
   const margin = Math.min(450, error / 2);
-  return before.some(song =>
-    next.position >= song.position - margin &&
-    next.position <= song.position + (song.playing ? elapsed(song) : advance) + margin,
+  return before.some(
+    (song) =>
+      next.position >= song.position - margin &&
+      next.position <=
+        song.position + (song.playing ? elapsed(song) : advance) + margin,
   );
 }
 type Result = {
@@ -173,7 +205,8 @@ export class Player extends DurableObject<Secrets> {
   constructor(ctx: DurableObjectState, env: Secrets) {
     super(ctx, env);
     this.trains = trainSession(ctx.storage.kv, Math.random, () =>
-      boardingHistory(ctx.storage.sql, passportEdition));
+      boardingHistory(ctx.storage.sql, passportEdition),
+    );
     this.epoch = this.kv.get<number>("profile-epoch") ?? 0;
     this.eraseAfter = this.kv.get<number>("erase-after") ?? 0;
     createPassport(ctx.storage.sql, passportEdition);
@@ -183,14 +216,17 @@ export class Player extends DurableObject<Secrets> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS alignment(key TEXT PRIMARY KEY, job TEXT, result TEXT, expires INTEGER)",
     );
-    // Existing installations have no permission-check alarm yet. Do not
-    // touch a newer OAuth token or extend an existing deletion deadline.
     const current = this.kv.get<Connection>("connection");
     if (this.eraseAfter) ctx.waitUntil(this.wake(this.eraseAfter));
-    else if (current) ctx.waitUntil(this.wake(current.checkAt ?? Date.now() + 60000));
+    else if (current)
+      ctx.waitUntil(this.wake(current.checkAt ?? Date.now() + 60000));
   }
-  // Keep the backlog on Cloudflare so closing the PWA does not cancel a job.
-  async alignment(epoch: number, key: string, track?: RequestTrack, measured?: Timing) {
+  async alignment(
+    epoch: number,
+    key: string,
+    track?: RequestTrack,
+    measured?: Timing,
+  ) {
     this.current(epoch);
     const sql = this.ctx.storage.sql;
     const now = Date.now();
@@ -204,7 +240,6 @@ export class Player extends DurableObject<Secrets> {
     if (existing?.result)
       return { timing: JSON.parse(String(existing.result)) };
     if (measured && track) {
-      // A private, verified measurement can fill an empty or unavailable slot.
       sql.exec(
         "INSERT OR REPLACE INTO alignment VALUES (?,NULL,?,?)",
         key,
@@ -232,8 +267,6 @@ export class Player extends DurableObject<Secrets> {
     await this.wake(Date.now() + 250);
     return { pending: key };
   }
-  // Keep the pre-existing deployment-wide allowance. Only the duration
-  // crosses the boundary, never the track, recording or transcript.
   reserve(ms: number) {
     const day = Math.floor(Date.now() / 86400000);
     const usage = this.kv.get<{ day: number; ms: number }>("ai-budget");
@@ -264,15 +297,14 @@ export class Player extends DurableObject<Secrets> {
     try {
       const players = this.env.PLAYER;
       result = await analyze(t, this.env.AI, () =>
-        epoch !== this.epoch ? false : this.ctx.id.equals(players.idFromName("owner"))
-          ? this.reserve(t.duration)
-          : players.getByName("owner").reserve(t.duration),
+        epoch !== this.epoch
+          ? false
+          : this.ctx.id.equals(players.idFromName("owner"))
+            ? this.reserve(t.duration)
+            : players.getByName("owner").reserve(t.duration),
       );
-    } catch {
-      // Failed analysis must never take down the library or player.
-    }
+    } catch {}
     if (epoch !== this.epoch) return;
-    // Remove the temporary lyrics immediately, including on a failed match.
     sql.exec(
       "UPDATE alignment SET job=NULL,result=?,expires=? WHERE key=? AND job IS NOT NULL",
       result ? JSON.stringify(result) : null,
@@ -286,7 +318,6 @@ export class Player extends DurableObject<Secrets> {
     )
       await this.wake(Date.now() + 250);
   }
-  // A blank target is the library index. Other counters belong to Spotify IDs.
   private revision(target = "") {
     return this.kv.get<number>("revision:" + target) ?? 0;
   }
@@ -308,15 +339,20 @@ export class Player extends DurableObject<Secrets> {
   }
   passport(request: PassportRequest, epoch = this.epoch) {
     this.current(epoch);
-    const { delta, changed, readChanged } = stampPassport(this.ctx.storage.sql, request, passportEdition);
+    const { delta, changed, readChanged } = stampPassport(
+      this.ctx.storage.sql,
+      request,
+      passportEdition,
+    );
     if (changed.length) this.trains.stamped(changed);
     if (changed.length || readChanged) {
-      this.notify({ type: "passport", ...passportWire({ ...delta, entries: changed }) });
+      this.notify({
+        type: "passport",
+        ...passportWire({ ...delta, entries: changed }),
+      });
     }
     return passportWire(delta);
   }
-  // The preference belongs to the recording, independently of lyric edits.
-  // Cache the current track so playback samples don't add a storage read.
   private preference?: { target: string; season: Season | null };
   private seasonFor(target: string) {
     if (this.preference?.target !== target)
@@ -340,16 +376,16 @@ export class Player extends DurableObject<Secrets> {
     if (this.pronunciation?.target !== target) {
       this.pronunciation = {
         target,
-        state: this.kv.get<ReadingState>("readings:" + target) ??
-          { version: 0, values: {} },
+        state: this.kv.get<ReadingState>("readings:" + target) ?? {
+          version: 0,
+          values: {},
+        },
       };
     }
     return this.pronunciation.state;
   }
   readings(request: ReadingRequest, epoch = this.epoch) {
     this.current(epoch);
-    // A previously unlinked text might have been bound while this device
-    // was offline. Resolve its current recording before importing old edits.
     const { target: id } = request;
     const target = id.length === 36 ? this.song(id, "")?.target || id : id;
     const previous = this.readingsFor(target);
@@ -367,22 +403,24 @@ export class Player extends DurableObject<Secrets> {
   private displayCache?: LyricPreferences;
   private preferencesFor(target: string) {
     if (target === "display")
-      return this.displayCache ??= this.kv.get<LyricPreferences>("lyric-preferences:display") ??
-        { version: 0 };
+      return (this.displayCache ??= this.kv.get<LyricPreferences>(
+        "lyric-preferences:display",
+      ) ?? { version: 0 });
     if (this.lyricCache?.target !== target) {
       this.lyricCache = {
         target,
-        state: this.kv.get<LyricPreferences>("lyric-preferences:" + target) ?? { version: 0 },
+        state: this.kv.get<LyricPreferences>("lyric-preferences:" + target) ?? {
+          version: 0,
+        },
       };
     }
     return this.lyricCache.state;
   }
-  // A save includes the choice reset in its transaction. Publish only
-  // after it commits so the cache and other devices see the same revision.
   private writePreferences(request: LyricPreferenceRequest) {
     const previous = this.preferencesFor(request.target);
     const state = mergeLyricPreferences(previous, request);
-    if (state !== previous) this.kv.put("lyric-preferences:" + request.target, state);
+    if (state !== previous)
+      this.kv.put("lyric-preferences:" + request.target, state);
     return state;
   }
   private publishPreferences(target: string, state: LyricPreferences) {
@@ -394,13 +432,15 @@ export class Player extends DurableObject<Secrets> {
     this.current(epoch);
     const { target, edits, imports } = request;
     const previous = this.preferencesFor(target);
-    // An existing library link predates sync. Preserve it against stale
-    // imports, while allowing a deliberate LRCLIB selection at any time.
     if (
-      imports?.choice !== undefined && edits?.choice === undefined &&
+      imports?.choice !== undefined &&
+      edits?.choice === undefined &&
       previous.choice === undefined &&
-      this.ctx.storage.sql.exec("SELECT 1 FROM library WHERE target=?", target).toArray().length
-    ) request = { ...request, edits: { ...edits, choice: null } };
+      this.ctx.storage.sql
+        .exec("SELECT 1 FROM library WHERE target=?", target)
+        .toArray().length
+    )
+      request = { ...request, edits: { ...edits, choice: null } };
     const state = this.writePreferences(request);
     if (state !== previous) this.publishPreferences(target, state);
     return state;
@@ -424,7 +464,6 @@ export class Player extends DurableObject<Secrets> {
   }
   setInstrumental(target: string, instrumental: boolean, epoch = this.epoch) {
     this.current(epoch);
-    // Explicit false overrides a false positive on subsequent plays too.
     return this.ctx.storage.transactionSync(() => {
       const key = "instrumental:" + target;
       if (this.kv.get<boolean>(key) === instrumental)
@@ -458,7 +497,6 @@ export class Player extends DurableObject<Secrets> {
       timing: r.target ? this.kv.get<Timing>("timing:" + item.id) : undefined,
     };
   }
-  // Bind timing data to the exact saved revision, separately from the original text.
   setTiming({ id, target, updated, timing }: TimingUpdate, epoch = this.epoch) {
     this.current(epoch);
     const item = this.song(id, target);
@@ -509,7 +547,10 @@ export class Player extends DurableObject<Secrets> {
     const trackRevision = this.ctx.storage.transactionSync(() => {
       if (!keepTiming) this.kv.delete("timing:" + id);
       if (item.target) {
-        lyricPreferences = this.writePreferences({ target: item.target, edits: { choice: null } });
+        lyricPreferences = this.writePreferences({
+          target: item.target,
+          edits: { choice: null },
+        });
         this.kv.delete("instrumental:" + item.target);
         this.ctx.storage.sql.exec(
           "UPDATE library SET target=NULL WHERE target=? AND id<>?",
@@ -532,7 +573,8 @@ export class Player extends DurableObject<Secrets> {
         this.bump(previous.target);
       return item.target ? this.bump(item.target) : undefined;
     });
-    if (item.target && lyricPreferences) this.publishPreferences(item.target, lyricPreferences);
+    if (item.target && lyricPreferences)
+      this.publishPreferences(item.target, lyricPreferences);
     if (item.target && previous && !previous.target) {
       const source = this.readingsFor(id);
       if (source.version)
@@ -583,14 +625,14 @@ export class Player extends DurableObject<Secrets> {
     this.slowUntil = this.backoff + 600_000;
     this.sampleInterval = Math.min(8000, this.sampleInterval * 2);
   }
-  // The Worker verifies the cookie and Origin before upgrading the connection.
   fetch(request: Request) {
     if (Number(request.headers.get("X-Yomi-Epoch")) !== this.profileEpoch())
       return new Response(null, { status: 401 });
     const expires = Number(request.headers.get("X-Yomi-Expires"));
     const tag = request.headers.get("X-Yomi-Session");
     if (
-      !tag || !(expires > Date.now()) ||
+      !tag ||
+      !(expires > Date.now()) ||
       request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
     )
       return new Response(null, { status: 403 });
@@ -611,9 +653,7 @@ export class Player extends DurableObject<Secrets> {
       if (ws === except) continue;
       try {
         if (this.live(ws)) ws.send(message);
-      } catch {
-        /* A phone can disconnect during a broadcast. */
-      }
+      } catch {}
     }
   }
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
@@ -675,9 +715,11 @@ export class Player extends DurableObject<Secrets> {
   private get kv() {
     return this.ctx.storage.kv;
   }
-  // This public ID is the only Spotify configuration shared by the two players.
   spotifyClient() {
-    return this.kv.get<Connection>("connection")?.client ?? this.kv.get<string>("client-id");
+    return (
+      this.kv.get<Connection>("connection")?.client ??
+      this.kv.get<string>("client-id")
+    );
   }
   logout(tag: string) {
     if (this.kv.get<Pending>("oauth")?.tag === tag) this.kv.delete("oauth");
@@ -725,18 +767,24 @@ export class Player extends DurableObject<Secrets> {
       signal: AbortSignal.timeout(8000),
     });
   }
-  // An installed iOS app can return from Spotify in a separate Safari session.
-  // Keep the code server-side until that browser proves the same password.
   handoff(state: string, code: string) {
     this.profileEpoch();
     const p = this.kv.get<Pending>("oauth");
-    if (!p || !code || p.expires <= Date.now() || p.state !== state || p.handoff)
+    if (
+      !p ||
+      !code ||
+      p.expires <= Date.now() ||
+      p.state !== state ||
+      p.handoff
+    )
       return;
     const ticket = random();
     this.kv.put("oauth", { ...p, handoff: { ticket, code } });
     return ticket;
   }
-  async finish(reply: { state: string; code: string; tag: string } | { ticket: string }) {
+  async finish(
+    reply: { state: string; code: string; tag: string } | { ticket: string },
+  ) {
     this.profileEpoch();
     const p = this.kv.get<Pending>("oauth");
     if (!p || p.expires <= Date.now()) return false;
@@ -745,7 +793,12 @@ export class Player extends DurableObject<Secrets> {
       if (!p.handoff || p.handoff.ticket !== reply.ticket) return false;
       code = p.handoff.code;
     } else {
-      if (p.handoff || !reply.state || p.state !== reply.state || p.tag !== reply.tag)
+      if (
+        p.handoff ||
+        !reply.state ||
+        p.state !== reply.state ||
+        p.tag !== reply.tag
+      )
         return false;
       code = reply.code;
     }
@@ -794,8 +847,6 @@ export class Player extends DurableObject<Secrets> {
   private epoch: number;
   private eraseAfter: number;
   private refreshing?: Promise<Connection | null | undefined>;
-  // A page loaded before a reset must never refill the new library with
-  // an offline queue. Check in the same turn as the actual read or write.
   profileEpoch() {
     if (this.eraseAfter && Date.now() >= this.eraseAfter) this.eraseProfile();
     return this.epoch;
@@ -824,16 +875,12 @@ export class Player extends DurableObject<Secrets> {
         ws.close(1000, "Profile cleared");
       }
     }
-    // A previously scheduled alarm is harmless. It checks persisted state
-    // again on wake, so it cannot affect a new connection.
     return next;
   }
   disconnect(epoch: number) {
     this.current(epoch);
     return this.eraseProfile();
   }
-  // A Durable Object has one alarm. Never move an earlier job or deletion
-  // deadline into the future to accommodate an authorization check.
   private async wake(at: number) {
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
@@ -843,25 +890,36 @@ export class Player extends DurableObject<Secrets> {
     this.kv.put("connection", c);
     await this.wake(c.checkAt);
   }
-  // A slow playback response may arrive after a refresh has rotated both
-  // tokens. Writing the old pair back would falsely trigger invalid_grant.
   private expireAccess(used: Connection) {
     const latest = this.kv.get<Connection>("connection");
-    if (latest && latest.access === used.access && latest.refresh === used.refresh)
+    if (
+      latest &&
+      latest.access === used.access &&
+      latest.refresh === used.refresh
+    )
       this.kv.put("connection", { ...latest, expires: 0 });
   }
   private async renew(c: Connection) {
     if (this.refreshing) return this.refreshing;
     const task = this.refreshToken(c, this.generation);
     this.refreshing = task;
-    try { return await task; }
-    finally { if (this.refreshing === task) this.refreshing = undefined; }
+    try {
+      return await task;
+    } finally {
+      if (this.refreshing === task) this.refreshing = undefined;
+    }
   }
-  private async refreshToken(c: Connection, generation: number): Promise<Connection | null | undefined> {
-    // Never infer a revocation from a timeout, a 403 on playback, a rate
-    // limit, a malformed response or an expired one-hour access token.
+  private async refreshToken(
+    c: Connection,
+    generation: number,
+  ): Promise<Connection | null | undefined> {
     let response: Response | undefined;
-    type TokenReply = { error?: string; access_token?: string; refresh_token?: string; expires_in?: number };
+    type TokenReply = {
+      error?: string;
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
     let body: TokenReply | null = null;
     try {
       response = await this.token({
@@ -870,7 +928,7 @@ export class Player extends DurableObject<Secrets> {
         client_id: c.client,
       });
       body = await response.json<TokenReply>();
-    } catch { /* Retry transient errors without starting a deletion window. */ }
+    } catch {}
     if (generation !== this.generation) return null;
     if (response?.status === 400 && body?.error === "invalid_grant") {
       this.kv.put("client-id", c.client);
@@ -882,7 +940,12 @@ export class Player extends DurableObject<Secrets> {
       await this.wake(this.eraseAfter);
       return null;
     }
-    if (response?.ok && body?.access_token && typeof body.expires_in === "number" && body.expires_in > 0) {
+    if (
+      response?.ok &&
+      body?.access_token &&
+      typeof body.expires_in === "number" &&
+      body.expires_in > 0
+    ) {
       c.access = body.access_token;
       c.refresh = body.refresh_token || c.refresh;
       c.expires = Date.now() + 1000 * body.expires_in;
@@ -908,7 +971,12 @@ export class Player extends DurableObject<Secrets> {
     return client ? this.start(client, tag, guest, epoch) : null;
   }
   private controlling = false;
-  async command(action: string, position: number, id: string, epoch = this.epoch) {
+  async command(
+    action: string,
+    position: number,
+    id: string,
+    epoch = this.epoch,
+  ) {
     this.current(epoch);
     if (this.controlling) return 409;
     this.controlling = true;
@@ -918,7 +986,6 @@ export class Player extends DurableObject<Secrets> {
       const c = this.kv.get<Connection>("connection");
       if (!c?.controls) return 401;
       if (this.backoff > Date.now()) return 429;
-      // Reuse a fresh, verified track. Never send a seek for a stale track or token.
       const result =
         this.recent?.song &&
         Date.now() - this.last < 1250 &&
@@ -972,12 +1039,13 @@ export class Player extends DurableObject<Secrets> {
                   ),
             playing: action === "play" || (action !== "pause" && prior.playing),
           };
-          // Keep the pre-seek positions through a queued seek or pause/play.
-          // This never extends the guard when only playback state changes.
           let seek = this.expected?.seek;
           if (seek && at >= seek.until) seek = undefined;
           if (action === "seek")
-            seek = { before: [prior, ...(seek?.before ?? [])].slice(0, 3), until: at + 2200 };
+            seek = {
+              before: [prior, ...(seek?.before ?? [])].slice(0, 3),
+              until: at + 2200,
+            };
           this.expected = { song, action, until: at + 1250, seek };
           this.recent = { connected: true, song };
           this.last = at;
@@ -987,7 +1055,6 @@ export class Player extends DurableObject<Secrets> {
     } finally {
       this.controlling = false;
       if (announced) {
-        // A read started before this command cannot repopulate the cache.
         this.commandVersion++;
         this.pending = undefined;
         if (!accepted) {
@@ -1006,16 +1073,20 @@ export class Player extends DurableObject<Secrets> {
     requester?: WebSocket,
   ): Promise<Result & { nextRead?: number }> {
     const received = Date.now();
-    // The display belongs to the profile, even when Spotify is idle. Read
-    // the cache after any Spotify request so in-flight edits are included.
     const epoch = this.epoch;
     const sample = (result: Result & { nextRead?: number }) => {
       this.current(epoch);
       return { ...result, displayPreferences: this.preferencesFor("display") };
     };
-    if (this.eraseAfter) return sample({ connected: false, eraseAfter: this.eraseAfter });
+    if (this.eraseAfter)
+      return sample({ connected: false, eraseAfter: this.eraseAfter });
     if (this.backoff > Date.now())
-      return sample({ connected: true, retry: this.backoff - Date.now(), error: true, forbidden: this.recent?.forbidden });
+      return sample({
+        connected: true,
+        retry: this.backoff - Date.now(),
+        error: true,
+        forbidden: this.recent?.forbidden,
+      });
     const gen = this.generation;
     if (received >= this.slowUntil) this.sampleInterval = 900;
     let publish = false,
@@ -1033,7 +1104,11 @@ export class Player extends DurableObject<Secrets> {
       const task = (this.pending ??= this.read(gen));
       try {
         const result = await task;
-        if (gen !== this.generation) return sample({ connected: false, eraseAfter: this.eraseAfter || undefined });
+        if (gen !== this.generation)
+          return sample({
+            connected: false,
+            eraseAfter: this.eraseAfter || undefined,
+          });
         if (version !== this.commandVersion) return this.snapshot(requester);
         if (this.pending === task) {
           const before = this.recent?.song;
@@ -1042,13 +1117,13 @@ export class Player extends DurableObject<Secrets> {
           if (
             expected &&
             next?.id === expected.song.id &&
-            ((expected.seek && received < expected.seek.until &&
+            ((expected.seek &&
+              received < expected.seek.until &&
               seekEcho(next, expected.song, expected.seek.before)) ||
-              (expected.action !== "seek" && received < expected.until &&
+              (expected.action !== "seek" &&
+                received < expected.until &&
                 next.playing !== expected.song.playing))
           ) {
-            // Judge the sample when requested. A slow GET can finish after
-            // the guard expires and would otherwise rewind every device.
             result.song = expected.song;
           } else this.expected = undefined;
           this.recent = result;
@@ -1062,7 +1137,8 @@ export class Player extends DurableObject<Secrets> {
         if (this.pending === task) this.pending = undefined;
       }
     }
-    if (!this.recent) return sample({ connected: true, error: true, retry: 1000 });
+    if (!this.recent)
+      return sample({ connected: true, error: true, retry: 1000 });
     const interval =
       this.advancingUntil > Date.now()
         ? 380
@@ -1086,7 +1162,6 @@ export class Player extends DurableObject<Secrets> {
         ) -
           (Date.now() - this.last),
       ),
-      // Spotify playback is cached briefly, but lyric writes must be visible immediately.
       trackRevision: this.recent.song
         ? this.revision(this.recent.song.id)
         : undefined,
@@ -1103,8 +1178,6 @@ export class Player extends DurableObject<Secrets> {
       serverTime: Date.now(),
       processing: Date.now() - received,
     });
-    // The first visible device to sample Spotify feeds every other device.
-    // No playback polling runs when the last foreground client leaves.
     if (publish && this.ctx.getWebSockets().length > 1) {
       const state =
         newTrack && data.song ? this.trackState(data.song.id) : undefined;
@@ -1114,7 +1187,8 @@ export class Player extends DurableObject<Secrets> {
   }
   private async read(gen: number): Promise<Result> {
     let c = this.kv.get<Connection>("connection");
-    if (!c) return { connected: false, eraseAfter: this.eraseAfter || undefined };
+    if (!c)
+      return { connected: false, eraseAfter: this.eraseAfter || undefined };
     if (c.expires < Date.now() + 30000) {
       const refreshed = await this.renew(c);
       if (gen !== this.generation || refreshed === null)
@@ -1138,7 +1212,12 @@ export class Player extends DurableObject<Secrets> {
       if (r.status === 429) this.cooldown(r);
       else this.backoff = Date.now() + (r.status === 403 ? 30000 : 5000);
       const retry = this.backoff - Date.now();
-      return { connected: true, error: true, forbidden: r.status === 403, retry };
+      return {
+        connected: true,
+        error: true,
+        forbidden: r.status === 403,
+        retry,
+      };
     }
     const p = await r.json<any>(),
       item = p.item;
@@ -1163,13 +1242,15 @@ export class Player extends DurableObject<Secrets> {
   }
 }
 async function lyrics(req: Request) {
-  const body = await req.json<{
-    id?: number;
-    q?: string;
-    title?: string;
-    artist?: string;
-    includeInstrumentals?: boolean;
-  }>().catch(() => null);
+  const body = await req
+    .json<{
+      id?: number;
+      q?: string;
+      title?: string;
+      artist?: string;
+      includeInstrumentals?: boolean;
+    }>()
+    .catch(() => null);
   if (!body) return new Response(null, { status: 400 });
   const { id } = body;
   let path: string;
@@ -1180,7 +1261,8 @@ async function lyrics(req: Request) {
     const params = new URLSearchParams();
     if (body.q) params.set("q", String(body.q).slice(0, 180));
     else {
-      if (!body.title || !body.artist) return new Response(null, { status: 400 });
+      if (!body.title || !body.artist)
+        return new Response(null, { status: 400 });
       params.set("track_name", String(body.title).slice(0, 180));
       params.set("artist_name", String(body.artist).slice(0, 180));
     }
@@ -1194,13 +1276,21 @@ async function lyrics(req: Request) {
   if (!r.ok)
     return new Response(null, { status: r.status === 429 ? 429 : 502 });
   type LrclibRecord = {
-    id: number; trackName: string; artistName: string; albumName: string;
-    duration: number; instrumental: boolean; syncedLyrics: string | null;
-    plainLyrics: string | null; hasWordSync?: boolean; lyricsfile?: unknown;
+    id: number;
+    trackName: string;
+    artistName: string;
+    albumName: string;
+    duration: number;
+    instrumental: boolean;
+    syncedLyrics: string | null;
+    plainLyrics: string | null;
+    hasWordSync?: boolean;
+    lyricsfile?: unknown;
   };
-  const results = id === undefined
-    ? await r.json<LrclibRecord[]>()
-    : [await r.json<LrclibRecord>()];
+  const results =
+    id === undefined
+      ? await r.json<LrclibRecord[]>()
+      : [await r.json<LrclibRecord>()];
   return Response.json(
     results
       .filter((x) => id === undefined || x?.id === id)
@@ -1217,7 +1307,10 @@ async function lyrics(req: Request) {
         album: x.albumName,
         duration: x.duration * 1000,
         instrumental: x.instrumental === true,
-        synced: lrclibLrc(x.syncedLyrics, x.hasWordSync === true ? x.lyricsfile : undefined),
+        synced: lrclibLrc(
+          x.syncedLyrics,
+          x.hasWordSync === true ? x.lyricsfile : undefined,
+        ),
         plain: x.plainLyrics,
       })),
   );
@@ -1226,8 +1319,7 @@ async function route(req: Request, env: Secrets): Promise<Response> {
   const url = new URL(req.url),
     path = url.pathname,
     post = req.method === "POST";
-  if (url.origin !== origin)
-    return new Response(null, { status: 403 });
+  if (url.origin !== origin) return new Response(null, { status: 403 });
   if (!env.PASSWORD || env.PASSWORD.length < 16)
     return new Response(null, { status: 503 });
   if (!post && req.method !== "GET" && req.method !== "HEAD")
@@ -1245,7 +1337,9 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     ) >
       (path === "/api/save"
         ? 180000
-        : path === "/api/align" || path === "/api/readings" || path === "/api/passport"
+        : path === "/api/align" ||
+            path === "/api/readings" ||
+            path === "/api/passport"
           ? 100000
           : path === "/api/timing"
             ? 32000
@@ -1258,12 +1352,18 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     if (!loginResult) return redirect("/#clave");
     const old = await session(req, env);
     if (old) await env.PLAYER.getByName(old.profile).logout(old.tag);
-    const ticket = req.headers.get("Cookie")?.match(
-      /(?:^|; *)__Host-yomi-return=([\w-]{43})(?:;|$)/,
-    )?.[1];
+    const ticket = req.headers
+      .get("Cookie")
+      ?.match(/(?:^|; *)__Host-yomi-return=([\w-]{43})(?:;|$)/)?.[1];
     if (ticket) {
-      const ok = await env.PLAYER.getByName(loginResult.profile).finish({ ticket });
-      return redirect(ok ? "/?spotify=ok" : "/?error=spotify", loginResult.cookie, "");
+      const ok = await env.PLAYER.getByName(loginResult.profile).finish({
+        ticket,
+      });
+      return redirect(
+        ok ? "/?spotify=ok" : "/?error=spotify",
+        loginResult.cookie,
+        "",
+      );
     }
     return redirect("/", loginResult.cookie);
   }
@@ -1291,14 +1391,19 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     if (!/^(?:g\.)?[\w-]{43}$/.test(state) || code.length > 2048)
       return redirect("/?error=spotify");
     if (!auth) {
-      // A state prefix only routes the one-time handoff. It cannot sign in,
-      // read a profile or exchange an authorization code on its own.
       const profile = state.startsWith("g.") ? "guest" : "owner";
-      if (profile === "guest" && !guestSecret(env)) return redirect("/?error=spotify");
+      if (profile === "guest" && !guestSecret(env))
+        return redirect("/?error=spotify");
       const ticket = await env.PLAYER.getByName(profile).handoff(state, code);
-      return ticket ? redirect("/", undefined, ticket) : redirect("/?error=spotify");
+      return ticket
+        ? redirect("/", undefined, ticket)
+        : redirect("/?error=spotify");
     }
-    const ok = await env.PLAYER.getByName(auth.profile).finish({ state, code, tag: auth.tag });
+    const ok = await env.PLAYER.getByName(auth.profile).finish({
+      state,
+      code,
+      tag: auth.tag,
+    });
     return redirect(ok ? "/?spotify=ok" : "/?error=spotify", undefined, "");
   }
   if (!auth) {
@@ -1307,11 +1412,16 @@ async function route(req: Request, env: Secrets): Promise<Response> {
     return new Response(null, { status: 401 });
   }
   const guest = auth.profile === "guest";
-  // Prevent a tab opened under the other login from syncing its local
-  // edits, controlling playback or submitting a stale form after a switch.
-  if ((path.startsWith("/api/") || path === "/logout") &&
-      (url.searchParams.get("view") ?? "owner") !== auth.profile) {
-    if (post && ["/logout", "/api/connect", "/api/authorize", "/api/disconnect"].includes(path))
+  if (
+    (path.startsWith("/api/") || path === "/logout") &&
+    (url.searchParams.get("view") ?? "owner") !== auth.profile
+  ) {
+    if (
+      post &&
+      ["/logout", "/api/connect", "/api/authorize", "/api/disconnect"].includes(
+        path,
+      )
+    )
       return redirect("/");
     return new Response(null, { status: 401 });
   }
@@ -1340,23 +1450,25 @@ async function route(req: Request, env: Secrets): Promise<Response> {
   }
   if (path === "/api/connect" && post) {
     const client = guest
-      ? (await env.PLAYER.getByName("owner").spotifyClient()) ?? (await player.spotifyClient())
+      ? ((await env.PLAYER.getByName("owner").spotifyClient()) ??
+        (await player.spotifyClient()))
       : String((await req.formData()).get("client") || "").trim();
     return client && /^[a-f0-9]{32}$/i.test(client)
       ? redirect(await player.start(client, auth.tag, guest, epoch))
       : redirect("/?error=client");
   }
   if (path === "/api/disconnect" && post) {
-    // Old builds submitted an empty form. That must never imply consent
-    // to erase a library. Only the explicit confirmation sends this value.
     if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
       return redirect("/");
     const data = await req.json<{ confirm?: string }>().catch(() => null);
-    if (data?.confirm !== "erase-profile") return new Response(null, { status: 400 });
+    if (data?.confirm !== "erase-profile")
+      return new Response(null, { status: 400 });
     return Response.json({ epoch: await player.disconnect(epoch) });
   }
   if (path === "/api/authorize" && post)
-    return redirect((await player.reconnect(auth.tag, guest, epoch)) || "/?error=client");
+    return redirect(
+      (await player.reconnect(auth.tag, guest, epoch)) || "/?error=client",
+    );
   if (path === "/api/control" && post) {
     const { action, position, id } = await req.json<{
       action: string;
@@ -1367,8 +1479,12 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       status: await player.command(action, position, id, epoch),
     });
   }
-  if (post && ["/api/alternatives", "/api/tempo", "/api/lyrics"].includes(path) &&
-      epoch !== await player.profileEpoch()) return new Response(null, { status: 401 });
+  if (
+    post &&
+    ["/api/alternatives", "/api/tempo", "/api/lyrics"].includes(path) &&
+    epoch !== (await player.profileEpoch())
+  )
+    return new Response(null, { status: 401 });
   if (path === "/api/alternatives" && post) return alternatives(req);
   if (path === "/api/tempo" && post) {
     const { id } = await req.json<{ id?: string }>();
@@ -1376,7 +1492,8 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       return new Response(null, { status: 400 });
     return Response.json({ bpm: await recordingTempo(id) });
   }
-  if (path === "/api/now" && !post) return Response.json(await player.now(epoch));
+  if (path === "/api/now" && !post)
+    return Response.json(await player.now(epoch));
   if (path === "/api/library" && !post) {
     const since = url.searchParams.get("since");
     return Response.json(
@@ -1386,7 +1503,8 @@ async function route(req: Request, env: Secrets): Promise<Response> {
   if (path === "/api/passport" && post) {
     const data = await req.json().catch(() => null);
     if (!passportRequest(data)) return new Response(null, { status: 400 });
-    if ((data.edition ?? 0) !== passportEdition) return new Response(null, { status: 409 });
+    if ((data.edition ?? 0) !== passportEdition)
+      return new Response(null, { status: 409 });
     return Response.json(await player.passport(data, epoch));
   }
   if (path === "/api/readings" && post) {
@@ -1397,7 +1515,8 @@ async function route(req: Request, env: Secrets): Promise<Response> {
   }
   if (path === "/api/lyric-preferences" && post) {
     const data = await req.json<unknown>().catch(() => null);
-    if (!lyricPreferenceRequest(data)) return new Response(null, { status: 400 });
+    if (!lyricPreferenceRequest(data))
+      return new Response(null, { status: 400 });
     return Response.json(await player.lyricPreferences(data, epoch));
   }
   if (path === "/api/season" && post) {
@@ -1410,7 +1529,9 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       (body.season !== null && !isSeason(body.season))
     )
       return new Response(null, { status: 400 });
-    return Response.json(await player.setSeason(body.target, body.season, epoch));
+    return Response.json(
+      await player.setSeason(body.target, body.season, epoch),
+    );
   }
   if (path === "/api/instrumental" && post) {
     const { target, instrumental } = await req.json<{
@@ -1423,7 +1544,9 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       typeof instrumental !== "boolean"
     )
       return new Response(null, { status: 400 });
-    return Response.json(await player.setInstrumental(target, instrumental, epoch));
+    return Response.json(
+      await player.setInstrumental(target, instrumental, epoch),
+    );
   }
   if (path === "/api/song" && post) {
     const { id, target, withStatus } = await req.json<{
@@ -1506,10 +1629,12 @@ async function route(req: Request, env: Secrets): Promise<Response> {
       const current = await player.profileEpoch();
       if (guest || current)
         return new HTMLRewriter()
-          .on("html", { element(el) {
-            if (guest) el.setAttribute("data-profile", "guest");
-            if (current) el.setAttribute("data-epoch", String(current));
-          } })
+          .on("html", {
+            element(el) {
+              if (guest) el.setAttribute("data-profile", "guest");
+              if (current) el.setAttribute("data-epoch", String(current));
+            },
+          })
           .transform(response);
     }
     return response;
@@ -1522,8 +1647,8 @@ export default {
     try {
       r = await route(req, env);
     } catch (err) {
-      // Existing clients already discard local state and reload on 401.
-      const stale = err instanceof Error && err.message.includes("YOMI_STALE_PROFILE");
+      const stale =
+        err instanceof Error && err.message.includes("YOMI_STALE_PROFILE");
       r = new Response(null, { status: stale ? 401 : 502 });
     }
     if (r.webSocket) return r;
@@ -1531,7 +1656,9 @@ export default {
     h.set(
       "Cache-Control",
       r.ok &&
-        (/^\/(?:kana|word-effects)-[\w-]+\.js$/.test(new URL(req.url).pathname) ||
+        (/^\/(?:kana|word-effects)-[\w-]+\.js$/.test(
+          new URL(req.url).pathname,
+        ) ||
           /^\/(app\.js|access\.js|style\.css)\?v=[a-f0-9]{16}$/.test(
             new URL(req.url).pathname + new URL(req.url).search,
           ))

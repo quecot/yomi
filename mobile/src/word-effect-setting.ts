@@ -8,8 +8,6 @@ type Player = ReturnType<typeof createWordEffects>;
 type Library = { createWordEffects: typeof createWordEffects };
 type Settings = { effects?: boolean; mode?: EffectMode };
 
-// Keep the artwork, the dictionary and even the canvas out of the default
-// path. A late download may initialize a player but never redraw an old line.
 export function wordEffectSetting(
   input: HTMLInputElement,
   scroller: HTMLElement,
@@ -19,7 +17,9 @@ export function wordEffectSetting(
   save: (change: Settings) => void,
 ) {
   const doc = input.ownerDocument;
-  const options = doc.getElementById("word-effect-modes") as HTMLFieldSetElement;
+  const options = doc.getElementById(
+    "word-effect-modes",
+  ) as HTMLFieldSetElement;
   const note = doc.getElementById("word-effects-note")!;
   let mode = initial.mode ?? "some";
   input.checked = initial.effects ?? false;
@@ -29,7 +29,8 @@ export function wordEffectSetting(
     options.hidden = options.disabled = !input.checked;
     for (const radio of options.querySelectorAll("input"))
       radio.checked = radio.value === mode;
-    note.textContent = !input.checked ? t("Algunas palabras se animan al sonar")
+    note.textContent = !input.checked
+      ? t("Algunas palabras se animan al sonar")
       : t("{count} palabras clave", { count: mode === "some" ? 100 : 500 });
   }
   for (const radio of options.querySelectorAll("input")) {
@@ -50,7 +51,11 @@ export function wordEffectSetting(
     player = undefined;
     input.checked = false;
     showMode();
-    notify(t("No se pudieron mostrar los efectos. Vuelve a activarlos para reintentar."));
+    notify(
+      t(
+        "No se pudieron mostrar los efectos. Vuelve a activarlos para reintentar.",
+      ),
+    );
   }
   async function prepare() {
     loading = true;
@@ -96,9 +101,18 @@ export function wordEffectSetting(
       return;
     }
     try {
-      player.update(row, rows, index, duration, ms, reduced, play, title, clock);
+      player.update(
+        row,
+        rows,
+        index,
+        duration,
+        ms,
+        reduced,
+        play,
+        title,
+        clock,
+      );
     } catch {
-      // A missing browser capability must never interrupt playback or seeking.
       unavailable();
     }
   }

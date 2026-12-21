@@ -1,4 +1,3 @@
-// Public recording metadata only. No Spotify token, audio or account data.
 const cache = new Map<string, { bpm: number | null; expires: number }>();
 let retryAt = 0;
 
@@ -32,7 +31,6 @@ export async function recordingTempo(id: string): Promise<number | null> {
     )?.tempo;
     const bpm =
       typeof value === "number" && value >= 30 && value <= 260 ? value : null;
-    // Keep a small, temporary cache on this Worker, never a listening history.
     if (cache.size >= 128) cache.delete(cache.keys().next().value!);
     cache.set(id, { bpm, expires: now + (bpm ? 86400000 : 3600000) });
     return bpm;

@@ -1,7 +1,5 @@
 import type { Line } from "./timing";
 
-// A repeated pair is stronger evidence of a chorus than a single refrain.
-// Leave room at its edges, never inside it just because the words repeat.
 function sectionBreaks(keys: string[]): number[] {
   const pairs = keys.map((key, i) =>
     key && keys[i + 1] ? key + " " + keys[i + 1] : "",
@@ -21,8 +19,6 @@ function sectionBreaks(keys: string[]): number[] {
   });
 }
 
-// Take a typical measured interval per unit of lyrics. A long solo in
-// one span should not stretch the estimated last verse across the outro.
 function measuredPace(
   weights: number[],
   anchors: Map<number, number>,
@@ -43,8 +39,6 @@ function measuredPace(
     }
     units += weights[i];
   }
-  // One ordinary transcript cue is enough to estimate the next. If the
-  // only interval is a silence, fall back to three seconds per normal line.
   if (rates.length < 2) return cues ? (rates[0] ?? 3000) : 0;
   rates.sort((a, b) => a - b);
   return rates[Math.floor((rates.length - 1) / 2)];
@@ -66,16 +60,14 @@ export function estimateLines(
   const average = lengths.reduce((s, n) => s + n, 0) / count;
   const stanzas = gaps.filter(Boolean).length < count * 0.5;
   if (!anchors.size) {
-    // The same text in less time leaves less room for a prelude, coda
-    // or a pause after a refrain. Taper these allowances to zero for
-    // dense lyrics and keep short excerpts on the original timeline.
     const density = (average * count * 1000) / duration;
     const room =
-      short || duration < 60000
-        ? 0
-        : Math.max(0, Math.min(1, 1.75 - density));
+      short || duration < 60000 ? 0 : Math.max(0, Math.min(1, 1.75 - density));
     const intro = Math.min(9000, duration * 0.06);
-    const end = Math.max(intro + 1, duration - Math.min(6000, duration * 0.035));
+    const end = Math.max(
+      intro + 1,
+      duration - Math.min(6000, duration * 0.035),
+    );
     const start =
       Math.min(intro, end / (count + 1)) +
       room * Math.min(12000, duration * 0.035);
@@ -94,8 +86,6 @@ export function estimateLines(
     }
     return;
   }
-  // A short line can occupy the same bars as a long one. Trust length
-  // more in small spans bounded by real timestamps than over a whole song.
   const trust = short ? 1 : anchors.size >= 3 ? 0.8 : 0.5;
   const weights = lengths.map((n) => 1 + trust * (n / average - 1));
   const pace = measuredPace(weights, anchors, cues);
@@ -122,8 +112,6 @@ export function estimateLines(
       space += breaks[i];
     }
 
-    // A final transcript cue is one phrase, even if split many times.
-    // Longer free-text sections also need the track's overall duration.
     const local = cues ? 1 : pace ? Math.min(1, 8 / (to - from)) : 0;
     let start = begin ?? intro;
     if (begin === undefined && end !== undefined)
@@ -136,9 +124,6 @@ export function estimateLines(
         Math.max(stop, (duration + begin) * 0.5) * (1 - local) +
         Math.min(duration, begin + pace * units) * local;
 
-    // A YouTube cue describes one phrase. When the next cue arrives
-    // unusually late, leave the silence after this phrase instead of
-    // stretching its internal line breaks across an instrumental.
     const expected = pace * units;
     if (
       cues &&
@@ -149,8 +134,6 @@ export function estimateLines(
     )
       stop = begin + expected;
 
-    // Without a clock, use modest pauses between sections. Between two
-    // anchors, put only the excess over a normal sung span at these breaks.
     const span = stop - start;
     const pause = !space
       ? 0

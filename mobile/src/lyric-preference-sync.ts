@@ -1,16 +1,32 @@
 import { profileKey } from "./profile";
 import {
-  lyricPreferenceRequest, lyricPreferenceTarget, validLyricChoice,
-  validLyricOffset, validLyricPreferences,
-  type LyricPreferenceRequest, type LyricPreferences,
+  lyricPreferenceRequest,
+  lyricPreferenceTarget,
+  validLyricChoice,
+  validLyricOffset,
+  validLyricPreferences,
+  type LyricPreferenceRequest,
+  type LyricPreferences,
 } from "./lyric-preferences";
 
 type Edits = NonNullable<LyricPreferenceRequest["edits"]>;
 type Imports = NonNullable<LyricPreferenceRequest["imports"]>;
 type Local = { server: LyricPreferences; edits: Edits; imports: Imports };
-const fields = ["offset", "choice", "furigana", "katakana", "effects", "mode"] as const;
+const fields = [
+  "offset",
+  "choice",
+  "furigana",
+  "katakana",
+  "effects",
+  "mode",
+] as const;
 const defaults = {
-  offset: 0, choice: null, furigana: true, katakana: false, effects: false, mode: "some",
+  offset: 0,
+  choice: null,
+  furigana: true,
+  katakana: false,
+  effects: false,
+  mode: "some",
 };
 const displayKeys = {
   furigana: profileKey("furigana"),
@@ -21,22 +37,29 @@ const displayKeys = {
 const prefix = profileKey("lyric-prefs:");
 const offsetKey = profileKey("offset:");
 const choiceKey = profileKey("version:");
-const has = (values: Edits) => fields.some(key => values[key] !== undefined);
-const visible = ({ server, imports, edits }: Local): LyricPreferences =>
-  ({ ...imports, ...server, ...edits });
+const has = (values: Edits) => fields.some((key) => values[key] !== undefined);
+const visible = ({ server, imports, edits }: Local): LyricPreferences => ({
+  ...imports,
+  ...server,
+  ...edits,
+});
 
 export function lyricPreferenceSync(
   storage: Storage,
   send: (request: LyricPreferenceRequest) => Promise<LyricPreferences>,
-  changed: (target: string, state: LyricPreferences, prior: LyricPreferences) => void,
+  changed: (
+    target: string,
+    state: LyricPreferences,
+    prior: LyricPreferences,
+  ) => void,
   failed: () => void,
 ) {
-  // Only retain unconfirmed changes or data we couldn't write to storage.
   const pending = new Map<string, Local>();
   const busy = new Map<string, { ack: Set<keyof Edits>; again: boolean }>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let latest: { target: string; version: number } | undefined;
-  let displayVersion = -1, notified = false;
+  let displayVersion = -1,
+    notified = false;
 
   function save(target: string, local: Local, migrate = false) {
     pending.set(target, local);
@@ -44,11 +67,13 @@ export function lyricPreferenceSync(
       storage.setItem(prefix + target, JSON.stringify(local));
       if (!has(local.edits) && !has(local.imports)) pending.delete(target);
       if (migrate) {
-        const keys = target === "display" ? Object.values(displayKeys)
-          : [offsetKey + target, choiceKey + target];
+        const keys =
+          target === "display"
+            ? Object.values(displayKeys)
+            : [offsetKey + target, choiceKey + target];
         for (const key of keys) storage.removeItem(key);
       }
-    } catch { /* An unavailable store should not prevent a live edit. */ }
+    } catch {}
   }
 
   function legacy(target: string) {
@@ -69,7 +94,7 @@ export function lyricPreferenceSync(
         values.offset = +offset;
       if (choice && /^\d+$/.test(choice) && validLyricChoice(+choice))
         values.choice = +choice;
-    } catch { /* Private mode can deny reads too. */ }
+    } catch {}
     return values;
   }
 
@@ -80,25 +105,40 @@ export function lyricPreferenceSync(
       const raw = storage.getItem(prefix + target);
       if (raw) {
         const local = JSON.parse(raw);
-        if (validLyricPreferences(local?.server, target) && local.edits && local.imports &&
-          lyricPreferenceRequest({ target, edits: local.edits, imports: local.imports })) {
-          if (has(local.edits) || has(local.imports)) pending.set(target, local);
+        if (
+          validLyricPreferences(local?.server, target) &&
+          local.edits &&
+          local.imports &&
+          lyricPreferenceRequest({
+            target,
+            edits: local.edits,
+            imports: local.imports,
+          })
+        ) {
+          if (has(local.edits) || has(local.imports))
+            pending.set(target, local);
           return local;
         }
       }
-    } catch { /* Ignore a malformed copy without affecting other songs. */ }
-    const local = { server: { version: 0 }, edits: {}, imports: legacy(target) };
+    } catch {}
+    const local = {
+      server: { version: 0 },
+      edits: {},
+      imports: legacy(target),
+    };
     if (has(local.imports)) save(target, local, true);
     return local;
   }
 
-  function accept(target: string, state: LyricPreferences, ack?: Set<keyof Edits>) {
+  function accept(
+    target: string,
+    state: LyricPreferences,
+    ack?: Set<keyof Edits>,
+  ) {
     const local = read(target);
     if (!ack && state.version <= local.server.version) return;
     const prior = visible(local);
     if (state.version >= local.server.version) local.server = state;
-    // A live broadcast can confirm a write before the HTTP reply arrives.
-    // Retrying that write after a timeout could undo a newer device's edit.
     const sent = busy.get(target)?.ack;
     for (const key of fields) {
       if (local.server[key] !== undefined) delete local.imports[key];
@@ -107,15 +147,23 @@ export function lyricPreferenceSync(
     }
     save(target, local);
     const next = visible(local);
-    if (fields.some(key => (prior[key] ?? defaults[key]) !== (next[key] ?? defaults[key])))
+    if (
+      fields.some(
+        (key) => (prior[key] ?? defaults[key]) !== (next[key] ?? defaults[key]),
+      )
+    )
       changed(target, next, prior);
   }
 
   function receive(target: string, state: LyricPreferences) {
-    // Spotify samples often carry the very same preferences for minutes.
-    const known = target === "display" ? displayVersion :
-      latest?.target === target ? latest.version : -1;
-    if (state?.version <= known || !validLyricPreferences(state, target)) return;
+    const known =
+      target === "display"
+        ? displayVersion
+        : latest?.target === target
+          ? latest.version
+          : -1;
+    if (state?.version <= known || !validLyricPreferences(state, target))
+      return;
     if (target === "display") displayVersion = state.version;
     else latest = { target, version: state.version };
     accept(target, state);
@@ -130,23 +178,29 @@ export function lyricPreferenceSync(
       return;
     }
     const local = refresh ? read(target) : pending.get(target);
-    if (!local || (!refresh && !has(local.edits) && !has(local.imports))) return;
+    if (!local || (!refresh && !has(local.edits) && !has(local.imports)))
+      return;
     const request: LyricPreferenceRequest = { target };
     if (has(local.edits)) request.edits = { ...local.edits };
     if (has(local.imports)) request.imports = { ...local.imports };
-    const ack = new Set(fields.filter(key => local.edits[key] !== undefined));
+    const ack = new Set(fields.filter((key) => local.edits[key] !== undefined));
     const flight = { ack, again: false };
     busy.set(target, flight);
     try {
       const state = await send(request);
-      if (!validLyricPreferences(state, target) || fields.some(key =>
-        (request.edits?.[key] !== undefined || request.imports?.[key] !== undefined) &&
-        state[key] === undefined))
+      if (
+        !validLyricPreferences(state, target) ||
+        fields.some(
+          (key) =>
+            (request.edits?.[key] !== undefined ||
+              request.imports?.[key] !== undefined) &&
+            state[key] === undefined,
+        )
+      )
         throw Error("Incomplete lyric preferences");
       accept(target, state, request.edits || request.imports ? ack : undefined);
       notified = false;
     } catch {
-      // Leave the request durable until a reconnect, flush or another edit.
       if (!notified && has(local.edits)) {
         notified = true;
         failed();
@@ -160,21 +214,21 @@ export function lyricPreferenceSync(
   function edit(target: string, edits: Edits) {
     if (!target || !has(edits)) return;
     if (!lyricPreferenceTarget(target)) {
-      // Text entries and manually opened records keep their local controls.
       try {
         if (validLyricOffset(edits.offset))
           storage.setItem(offsetKey + target, String(edits.offset));
         if (validLyricChoice(edits.choice))
           storage.setItem(choiceKey + target, String(edits.choice));
         if (edits.choice === null) storage.removeItem(choiceKey + target);
-      } catch { failed(); }
+      } catch {
+        failed();
+      }
       return;
     }
     if (!lyricPreferenceRequest({ target, edits })) return;
     const local = read(target);
     for (const key of fields) {
       if (edits[key] === undefined) continue;
-      // Invalidate even an A → B → A edit made while the first A was in flight.
       busy.get(target)?.ack.delete(key);
       delete local.imports[key];
     }
@@ -182,7 +236,11 @@ export function lyricPreferenceSync(
     save(target, local);
     clearTimeout(timers.get(target));
     if (target === "display" || edits.choice !== undefined) void sync(target);
-    else timers.set(target, setTimeout(() => void sync(target), 300));
+    else
+      timers.set(
+        target,
+        setTimeout(() => void sync(target), 300),
+      );
   }
 
   function flush() {
@@ -197,16 +255,23 @@ export function lyricPreferenceSync(
         for (const start of [prefix, offsetKey, choiceKey])
           if (key?.startsWith(start)) targets.add(key.slice(start.length));
       }
-    } catch { /* Flush in-memory edits even when storage is unavailable. */ }
-    // Collect keys before migrating them, as removing entries changes indices.
-    for (const target of targets) if (lyricPreferenceTarget(target)) read(target);
+    } catch {}
+    for (const target of targets)
+      if (lyricPreferenceTarget(target)) read(target);
     flush();
   }
 
   return {
-    get: (target: string): LyricPreferences => lyricPreferenceTarget(target)
-      ? visible(read(target)) : { version: 0, ...legacy(target) },
-    edit, receive, resume, flush,
-    refreshDisplay: () => { void sync("display", true); },
+    get: (target: string): LyricPreferences =>
+      lyricPreferenceTarget(target)
+        ? visible(read(target))
+        : { version: 0, ...legacy(target) },
+    edit,
+    receive,
+    resume,
+    flush,
+    refreshDisplay: () => {
+      void sync("display", true);
+    },
   };
 }

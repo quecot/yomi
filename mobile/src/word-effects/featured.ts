@@ -3,47 +3,137 @@ import { createWordClock } from "../word-clock";
 import type { Language } from "./art/index.js";
 import { findWords, timedCues, type Cue } from "./match";
 
-// One selection across all four languages, including every spelling and
-// illustration of each concept. Prefer distinctive images to common motifs.
 const groups = [
   [
-    "love", "heart", "memory", "lonely", "hope", "freedom", "destiny", "soul",
-    "life", "world", "fear", "passion", "silence", "music", "dance", "voice",
-    "cat", "dog", "bird", "flight", "city", "wind", "cloud", "night", "sky",
-    "light", "shadow", "tree", "garden", "horizon", "eyes", "friend", "family",
-    "secret", "road", "home", "like", "grandma",
+    "love",
+    "heart",
+    "memory",
+    "lonely",
+    "hope",
+    "freedom",
+    "destiny",
+    "soul",
+    "life",
+    "world",
+    "fear",
+    "passion",
+    "silence",
+    "music",
+    "dance",
+    "voice",
+    "cat",
+    "dog",
+    "bird",
+    "flight",
+    "city",
+    "wind",
+    "cloud",
+    "night",
+    "sky",
+    "light",
+    "shadow",
+    "tree",
+    "garden",
+    "horizon",
+    "eyes",
+    "friend",
+    "family",
+    "secret",
+    "road",
+    "home",
+    "like",
+    "grandma",
   ],
   [
-    "moon", "star", "ocean", "fire", "rain", "forest", "river", "island",
-    "mountain", "beach", "rose", "wings", "angel", "journey", "kiss", "tears",
-    "hug", "dream", "smile", "umbrella", "lantern", "balloon", "letter",
-    "guitar", "piano", "violin", "dragon", "magic", "mother", "mermaid",
-    "origami", "bell", "rocket", "boat", "footprints", "bridge",
+    "moon",
+    "star",
+    "ocean",
+    "fire",
+    "rain",
+    "forest",
+    "river",
+    "island",
+    "mountain",
+    "beach",
+    "rose",
+    "wings",
+    "angel",
+    "journey",
+    "kiss",
+    "tears",
+    "hug",
+    "dream",
+    "smile",
+    "umbrella",
+    "lantern",
+    "balloon",
+    "letter",
+    "guitar",
+    "piano",
+    "violin",
+    "dragon",
+    "magic",
+    "mother",
+    "mermaid",
+    "origami",
+    "bell",
+    "rocket",
+    "boat",
+    "footprints",
+    "bridge",
   ],
   [
-    "fireworks", "comet", "firefly", "rainbow", "sunset", "sunrise",
-    "lightning", "storm", "snow", "bloom", "autumn", "spring", "summer",
-    "winter", "train", "lighthouse", "festival", "butterfly", "whale",
-    "brokenheart", "goodbye", "promise", "wish", "missyou", "wedding", "miracle",
+    "fireworks",
+    "comet",
+    "firefly",
+    "rainbow",
+    "sunset",
+    "sunrise",
+    "lightning",
+    "storm",
+    "snow",
+    "bloom",
+    "autumn",
+    "spring",
+    "summer",
+    "winter",
+    "train",
+    "lighthouse",
+    "festival",
+    "butterfly",
+    "whale",
+    "brokenheart",
+    "goodbye",
+    "promise",
+    "wish",
+    "missyou",
+    "wedding",
+    "miracle",
   ],
 ];
-const weights = new Map(groups.flatMap((ids, rank) => ids.map(id => [id, rank] as const)));
+const weights = new Map(
+  groups.flatMap((ids, rank) => ids.map((id) => [id, rank] as const)),
+);
 const spacing = 7_000;
 const repeat = 20_000;
 
-// Bilingual stage directions can otherwise suggest loneliness in a Spanish
-// song. Read an English instrumental cue like "(guitar solo)" as music.
-const instrumentalSolo = /\b(?:guitar|violin|piano|bass|drum|sax(?:ophone)?|trumpet|flute|keyboard)\s+solo\s*(?:[)）]|$)/iu;
+const instrumentalSolo =
+  /\b(?:guitar|violin|piano|bass|drum|sax(?:ophone)?|trumpet|flute|keyboard)\s+solo\s*(?:[)）]|$)/iu;
 
-// Called once per line, in song order, by sequence(). A short lookahead
-// reserves the space for a stronger word without moving its sung timestamp.
 export function featuredCues(
-  rows: readonly Line[], duration: number, language: Language | undefined, title: string,
+  rows: readonly Line[],
+  duration: number,
+  language: Language | undefined,
+  title: string,
   clock = createWordClock(rows),
 ) {
-  const hint = (text: string) => instrumentalSolo.test(text) ? "en" : language;
-  const titleWords = new Set(findWords(title, hint(title)).map(hit => hit.effect.id));
-  const rank = (cue: Cue) => weights.get(cue.effect.id)! +
+  const hint = (text: string) =>
+    instrumentalSolo.test(text) ? "en" : language;
+  const titleWords = new Set(
+    findWords(title, hint(title)).map((hit) => hit.effect.id),
+  );
+  const rank = (cue: Cue) =>
+    weights.get(cue.effect.id)! +
     (titleWords.has(cue.effect.id) ? groups.length : 0);
   const pending = new Map<number, Cue[]>();
   const last = new Map<string, number>();
@@ -52,14 +142,21 @@ export function featuredCues(
     let cues = pending.get(i);
     if (!cues) {
       const until = rows[i + 1]?.ms ?? duration;
-      cues = timedCues(rows[i], until, hint(rows[i].text), clock(i, until).onset)
-        .filter(cue => weights.has(cue.effect.id));
+      cues = timedCues(
+        rows[i],
+        until,
+        hint(rows[i].text),
+        clock(i, until).onset,
+      ).filter((cue) => weights.has(cue.effect.id));
       pending.set(i, cues);
     }
     return cues;
   }
   function eligible(cue: Cue) {
-    return cue.start >= next && cue.start - (last.get(cue.effect.id) ?? -Infinity) >= repeat;
+    return (
+      cue.start >= next &&
+      cue.start - (last.get(cue.effect.id) ?? -Infinity) >= repeat
+    );
   }
   return (i: number): Cue[] => {
     const line = candidates(i);
@@ -72,7 +169,11 @@ export function featuredCues(
     const limit = chosen.start + spacing;
     const priority = rank(chosen);
     for (let j = i + 1; j < rows.length && rows[j].ms < limit; j++) {
-      if (candidates(j).some(cue => cue.start < limit && eligible(cue) && rank(cue) > priority))
+      if (
+        candidates(j).some(
+          (cue) => cue.start < limit && eligible(cue) && rank(cue) > priority,
+        )
+      )
         return [];
     }
     next = limit;

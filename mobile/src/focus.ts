@@ -1,5 +1,3 @@
-// WebKit can transfer the text field's visible focus to a verse on dialog close.
-// Keep the real focus for accessibility and only switch how it's drawn.
 export function trackInput(document: Document) {
   const root = document.documentElement;
   document.addEventListener(
@@ -12,7 +10,6 @@ export function trackInput(document: Document) {
   document.addEventListener(
     "keydown",
     (event) => {
-      // Typing or accepting a reading with the iOS keyboard is still touch input.
       const field = event.target as HTMLElement | null;
       if (
         field?.matches?.('input:not([type="checkbox"]),textarea') &&
@@ -33,7 +30,6 @@ export function trackInput(document: Document) {
   );
 }
 
-// Tab enters the current verse once. Arrow keys move between verses without seeking.
 export function lyricFocus(
   lines: HTMLElement,
   scroller: HTMLElement,

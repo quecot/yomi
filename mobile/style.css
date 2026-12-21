@@ -209,7 +209,6 @@ nav button,
     #15161b
   );
 }
-/* Keep the fine grooves stationary to avoid shimmer as the highlights turn. */
 .vinyl::after {
   background: repeating-radial-gradient(
     circle,
@@ -246,8 +245,6 @@ nav button,
   height: 4%;
   border-block: 1.5px solid #111315a6;
 }
-/* The original sleeve reserves the artwork space and doubles as a fallback.
-   The miniature railway extends to the edges without widening the button. */
 .sleeve:has(#turntable:not([hidden])) {
   overflow: visible;
   background: none;
@@ -417,7 +414,6 @@ nav:has(#tools:not([hidden])) button {
   object-fit: cover;
 }
 #scroll {
-  /* Give the keyboard indicator room outside the text without changing wrapping. */
   position: relative;
   --focus-gutter: 9px;
   margin-inline: calc(-1 * var(--focus-gutter));
@@ -556,9 +552,11 @@ footer:has([data-scrubbing]) #controls-toggle {
   transform: rotate(180deg);
 }
 #player:has(#controls-toggle[aria-expanded="false"]) #scroll {
-  /* Clear the handle without adding a permanent row below the lyrics. */
   mask-image: linear-gradient(
-    transparent, #000 6%, #000 calc(91% - 8px), transparent calc(100% - 22px)
+    transparent,
+    #000 6%,
+    #000 calc(91% - 8px),
+    transparent calc(100% - 22px)
   );
 }
 #controls-toggle:active {
@@ -586,7 +584,7 @@ footer > #follow {
 }
 @media (prefers-reduced-motion: no-preference) {
   #controls-toggle svg {
-    transition: transform .26s cubic-bezier(.22,.8,.3,1);
+    transition: transform 0.26s cubic-bezier(0.22, 0.8, 0.3, 1);
   }
 }
 .progress {
@@ -1008,10 +1006,12 @@ dialog input {
   color: var(--muted);
   font-size: 15px;
 }
-/* The header stays tappable above the shared canvas. */
 body:has(.rail-scene) header {
   z-index: 1;
-  background: linear-gradient(var(--bg) calc(100% - var(--song-bar)), transparent 0);
+  background: linear-gradient(
+    var(--bg) calc(100% - var(--song-bar)),
+    transparent 0
+  );
   text-shadow: 0 1px 3px #11131566;
 }
 body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
@@ -1019,7 +1019,6 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 }
 .rail-scene {
   --sky-extension: calc(var(--song-bar) - var(--cover-gap));
-  /* Keep the illuminated glass below the lyric scroller, even at full opacity. */
   isolation: isolate;
   grid-area: 1 / 1;
   margin-top: calc(-1 * var(--song-bar));
@@ -1043,14 +1042,10 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .rail-scene.scenery + #scroll {
   overflow: hidden;
 }
-/* Keep the same layer hidden throughout a lookup. Hiding #scroll instead
-   would expose an opaque #lines while the train-only fade starts. */
 .rail-scene:is(.looking, .instrumental, .scenery) + #scroll #lines {
   pointer-events: none;
   opacity: 0;
 }
-/* Let the roof and windows show through a little more than the sky behind
-   the active verse. Compositing this veil never changes the lyric colours. */
 .rail-scene::after {
   content: "";
   position: absolute;
@@ -1068,8 +1063,9 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .rail-scene.backdrop::after {
   opacity: 1;
 }
-.rail-scene .lit-window { display: none; }
-/* A small patch above the veil, still below the scrolling text. */
+.rail-scene .lit-window {
+  display: none;
+}
 .rail-scene.visible.backdrop:not(.plain, .looking) .lit-window {
   --drawing-height: calc(100% - var(--sky-extension));
   display: block;
@@ -1081,11 +1077,18 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
   border: 0;
   filter: none;
   transition: none;
-  mask-image: radial-gradient(ellipse closest-side, #0004 42%, #0005 58%, transparent 93%);
+  mask-image: radial-gradient(
+    ellipse closest-side,
+    #0004 42%,
+    #0005 58%,
+    transparent 93%
+  );
   pointer-events: none;
 }
 .rail-scene.backdrop:has(.lit-window) + #scroll #lines p:not(.active) {
-  text-shadow: 0 0 2px #0d1015, 0 1px 4px #0d1015;
+  text-shadow:
+    0 0 2px #0d1015,
+    0 1px 4px #0d1015;
 }
 .rail-scene:is(.instrumental, .scenery) + #scroll {
   --focus-gutter: var(--pad);
@@ -1117,11 +1120,12 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .rail-scene:has(canvas[hidden])::before {
   mask-image: linear-gradient(
     transparent,
-    #0006 calc(var(--sky-extension) * .36),
+    #0006 calc(var(--sky-extension) * 0.36),
     #000b var(--sky-extension),
     #000e calc(var(--sky-extension) + 14px),
     #000 calc(var(--sky-extension) + 34px),
-    #000 91%, transparent
+    #000 91%,
+    transparent
   );
 }
 .rail-scene:has(canvas[hidden])::before {
@@ -1131,8 +1135,6 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
   background: linear-gradient(#282853, #86669c, #3b345a);
 }
 .rail-scene canvas {
-  /* The border shares the sky colour and sits outside the drawing's clientHeight.
-     This keeps branches, the horizon and the train in their original positions. */
   border-top: var(--sky-extension) solid var(--sky, transparent);
   position: absolute;
   inset: 0;
@@ -1151,7 +1153,7 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
   font-size: 14px;
   line-height: 1.4;
   font-weight: 550;
-  letter-spacing: -.01em;
+  letter-spacing: -0.01em;
   color: var(--text);
   background: linear-gradient(transparent, #111315ba);
   opacity: 0;
@@ -1159,7 +1161,12 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
 .looking .rail-status {
   opacity: 1;
 }
-#player:has(footer[data-hint], footer[data-moving], #controls-toggle:focus-visible) .rail-status {
+#player:has(
+    footer[data-hint],
+    footer[data-moving],
+    #controls-toggle:focus-visible
+  )
+  .rail-status {
   padding-bottom: 56px;
 }
 .rail-status i {
@@ -1169,31 +1176,33 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
   height: 4px;
   margin-left: 4px;
 }
-.rail-status i:first-child { margin-left: 9px; }
+.rail-status i:first-child {
+  margin-left: 9px;
+}
 @media (prefers-reduced-motion: no-preference) {
   .rail-scene {
-    transition: opacity .34s ease;
+    transition: opacity 0.34s ease;
   }
   .rail-scene::after {
-    transition: opacity .52s ease-in-out;
+    transition: opacity 0.52s ease-in-out;
   }
   .rail-scene.backdrop::after {
-    transition: opacity .42s ease-out;
+    transition: opacity 0.42s ease-out;
   }
   .rail-scene.scenery + #scroll #lines {
-    transition: opacity .18s ease;
+    transition: opacity 0.18s ease;
   }
   .rail-scene.backdrop + #scroll #lines {
-    transition: opacity .28s .11s ease-out;
+    transition: opacity 0.28s 0.11s ease-out;
   }
   .rail-scene.continuing canvas {
     transition: border-top-color 1.35s ease-in-out;
   }
   .rail-status {
-    transition: opacity .18s ease;
+    transition: opacity 0.18s ease;
   }
   .looking .rail-status {
-    transition-delay: .58s;
+    transition-delay: 0.58s;
   }
   .looking.continuing .rail-status {
     transition-delay: 1.25s;
@@ -1201,11 +1210,23 @@ body:has(.rail-scene.visible:not(.backdrop.plain)) .song p {
   .looking .rail-status i {
     animation: searching 1.65s ease-in-out infinite;
   }
-  .looking .rail-status i:nth-child(2) { animation-delay: .16s; }
-  .looking .rail-status i:nth-child(3) { animation-delay: .32s; }
+  .looking .rail-status i:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+  .looking .rail-status i:nth-child(3) {
+    animation-delay: 0.32s;
+  }
   @keyframes searching {
-    0%, 70%, 100% { opacity: .42; transform: translateY(0); }
-    32% { opacity: 1; transform: translateY(-2px); }
+    0%,
+    70%,
+    100% {
+      opacity: 0.42;
+      transform: translateY(0);
+    }
+    32% {
+      opacity: 1;
+      transform: translateY(-2px);
+    }
   }
 }
 #lines .info {
@@ -1251,7 +1272,6 @@ footer,
 #lines.synced p.active {
   color: var(--lime);
 }
-/* The leading edge picks up a little of the season's colour. */
 #lines[data-season="spring"] {
   --note: #fff0df;
 }
@@ -1274,17 +1294,20 @@ footer,
   color: var(--lime);
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* A single character and its reading brighten together, on one baseline.
-     Leave ruby, ink effects and right-to-left scripts in the normal text pass. */
   #lines.synced p.active .syllable.singing {
     color: color-mix(in srgb, var(--waiting), var(--lime) var(--sung, 100%));
   }
-  @supports ((background-clip: text) or (-webkit-background-clip: text)) and (color: color-mix(in srgb, red, blue)) {
-    #lines.synced:not(.editing) p.active .syllable.singing.sweep:not(:has(ruby, .word-ink)) {
-      background-image: linear-gradient(90deg,
+  @supports ((background-clip: text) or (-webkit-background-clip: text)) and
+    (color: color-mix(in srgb, red, blue)) {
+    #lines.synced:not(.editing)
+      p.active
+      .syllable.singing.sweep:not(:has(ruby, .word-ink)) {
+      background-image: linear-gradient(
+        90deg,
         var(--lime) 43%,
         color-mix(in srgb, var(--lime) 76%, var(--note, var(--lime))) 48%,
-        var(--waiting) 57%);
+        var(--waiting) 57%
+      );
       background-size: 230% 100%;
       background-position: calc(100% - var(--sung, 100%)) 0;
       background-repeat: no-repeat;
@@ -1340,7 +1363,9 @@ footer,
 }
 .interlude.counting i {
   background-color: color-mix(
-    in srgb, var(--upcoming), var(--lime) calc(16% + 84% * var(--lit))
+    in srgb,
+    var(--upcoming),
+    var(--lime) calc(16% + 84% * var(--lit))
   );
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1449,8 +1474,6 @@ footer,
 #panels h2 {
   display: none;
 }
-/* Size the library before its first request resolves. Keep the same scroll
-   container so back navigation still restores the reader's place. */
 #sheet[data-page="saved"] {
   height: 80vh;
   height: min(80dvh, 700px);
@@ -1656,7 +1679,9 @@ footer,
 #word-effect-modes input:checked + span {
   color: var(--lime);
   background: #ffffff15;
-  box-shadow: 0 1px 4px #0003, inset 0 0 0 1px #ffffff09;
+  box-shadow:
+    0 1px 4px #0003,
+    inset 0 0 0 1px #ffffff09;
 }
 #word-effect-modes input:focus-visible + span {
   outline: 2px solid var(--lime);
@@ -1693,7 +1718,6 @@ footer,
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-/* Long automatic language names can use the full row on compact screens. */
 #language {
   max-width: 100%;
   margin-inline-start: auto;
@@ -1871,7 +1895,6 @@ button:disabled {
   }
 }
 
-/* Keep the system focus fallback in browsers without :focus-visible. */
 :where(a[href], button, [role="button"], input[type="checkbox"], #scroll) {
   -webkit-tap-highlight-color: transparent;
 }
@@ -1880,7 +1903,6 @@ button:disabled {
   border-radius: 10px;
 }
 @supports selector(:focus-visible) {
-  /* Native pickers can retain visible focus after a tap in WebKit. */
   #prefs select:focus {
     outline: none;
   }
@@ -1909,7 +1931,6 @@ button:disabled {
     outline: 2px solid var(--lime);
     outline-offset: 2px;
   }
-  /* Safari may drop :focus-visible when an arrow moves focus in code. */
   :root:not([data-pointer]) #lines p[role="button"]:focus {
     outline: 2px solid var(--lime);
     outline-offset: -2px;
@@ -1965,14 +1986,11 @@ textarea::selection {
     transform: none;
   }
 }
-/* Keep the standalone toolbar opaque and respect the full iOS safe area. */
 @media (display-mode: standalone) {
   @supports (-webkit-touch-callout: none) {
     main {
       padding-top: 0;
     }
-    /* Keep the same viewport anchor through both halves of an iOS rotation.
-       Only the lyrics should scroll under the opaque status-bar area. */
     @media (pointer: coarse) {
       main:has(#player:not([hidden])) {
         position: fixed;

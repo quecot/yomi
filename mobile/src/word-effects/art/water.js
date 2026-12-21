@@ -2,7 +2,7 @@ const smooth = (a, b, t) => {
   const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
   return u * u * (3 - 2 * u);
 };
-const foam = '#edfffa';
+const foam = "#edfffa";
 
 function bead(c, x, y, rx, ry, angle, color, glint = false) {
   c.save();
@@ -17,7 +17,7 @@ function bead(c, x, y, rx, ry, angle, color, glint = false) {
   c.bezierCurveTo(-1.08, -0.09, -0.39, -0.49, -0.06, -1);
   c.fill();
   if (glint) {
-    c.fillStyle = '#2773cd';
+    c.fillStyle = "#2773cd";
     c.beginPath();
     c.moveTo(0.91, 0.21);
     c.bezierCurveTo(0.84, 0.74, -0.13, 0.97, -0.83, 0.55);
@@ -31,7 +31,6 @@ function bead(c, x, y, rx, ry, angle, color, glint = false) {
   c.restore();
 }
 
-// Each impact is timed from the instant the bottom of the drop touches the type.
 const showers = [
   { at: 0.214, fall: 0.222, pos: 0.19, size: 0.92 },
   { at: 0.334, fall: 0.242, pos: -0.048, size: 0.84 },
@@ -50,7 +49,15 @@ function splash(c, age, size, accent) {
   c.globalAlpha *= 1 - smooth(0.11, 0.214, age);
   c.fillStyle = accent;
   c.beginPath();
-  c.ellipse(0, 0, 0.09 + spread * 0.2, 0.036 - spread * 0.017, 0, 0, Math.PI * 2);
+  c.ellipse(
+    0,
+    0,
+    0.09 + spread * 0.2,
+    0.036 - spread * 0.017,
+    0,
+    0,
+    Math.PI * 2,
+  );
   c.fill();
   c.save();
   c.scale(0.61 + spread * 0.49, crown + 0.01);
@@ -72,9 +79,15 @@ function splash(c, age, size, accent) {
     const r = (dir < 0 ? 0.064 : 0.078) * size;
     c.save();
     c.globalAlpha *= smooth(0, 0.11, p) * (1 - smooth(0.66, 1, p));
-    bead(c, dir * 0.09 + speed * p, -4 * rise * p * (1 - p),
-      r, r * (1.15 + Math.abs(p - 0.5)), Math.atan2(-speed, 4 * rise * (2 * p - 1)),
-      dir < 0 ? foam : accent);
+    bead(
+      c,
+      dir * 0.09 + speed * p,
+      -4 * rise * p * (1 - p),
+      r,
+      r * (1.15 + Math.abs(p - 0.5)),
+      Math.atan2(-speed, 4 * rise * (2 * p - 1)),
+      dir < 0 ? foam : accent,
+    );
     c.restore();
   }
 }
@@ -83,10 +96,12 @@ function rain({ ctx: c, t, w, em, ruby, ink, glyph, count, accent }) {
   const width = w / em;
   const top = ruby ? -1.043 : -0.393;
   const visible = smooth(0, 0.074, t) * (1 - smooth(0.91, 1, t));
-  ink({shadow: '0 0 '+(.26 * em)+'px rgba(105,207,255,'+(.25 * visible)+')'});
+  ink({
+    shadow: "0 0 " + 0.26 * em + "px rgba(105,207,255," + 0.25 * visible + ")",
+  });
   c.save();
   c.scale(em, em);
-  c.lineCap = 'round';
+  c.lineCap = "round";
   c.globalAlpha *= visible;
   for (const { at, fall, pos, size } of showers) {
     const age = t - at;
@@ -101,7 +116,7 @@ function rain({ ctx: c, t, w, em, ruby, ink, glyph, count, accent }) {
       c.globalAlpha *= smooth(0, 0.24, p);
       c.translate(0.119 * d, -d - height);
       if (!ruby) {
-        c.strokeStyle = '#82ceff';
+        c.strokeStyle = "#82ceff";
         c.lineWidth = 0.038;
         c.beginPath();
         c.moveTo(height * 0.16, -height * 1.25);
@@ -118,18 +133,30 @@ function rain({ ctx: c, t, w, em, ruby, ink, glyph, count, accent }) {
   c.restore();
 
   for (let i = 0; i < count; i++) {
-    let press = 0, splashLight = 0;
+    let press = 0,
+      splashLight = 0;
     for (const { at, pos, size } of showers) {
       const age = t - at;
-      const distance = count === 1 ? 0 : (i + 0.5) - (pos + 0.5) * count;
-      const impulse = Math.sin(Math.PI * smooth(0, 0.079, age))
-        - 0.53 * Math.sin(Math.PI * smooth(0.079, 0.198, age));
+      const distance = count === 1 ? 0 : i + 0.5 - (pos + 0.5) * count;
+      const impulse =
+        Math.sin(Math.PI * smooth(0, 0.079, age)) -
+        0.53 * Math.sin(Math.PI * smooth(0.079, 0.198, age));
       press += impulse * size * Math.exp(-distance * distance * 0.98);
-      splashLight += smooth(-.06, .03, age) * (1 - smooth(.04, .36, age)) * Math.exp(-distance * distance * .45);
+      splashLight +=
+        smooth(-0.06, 0.03, age) *
+        (1 - smooth(0.04, 0.36, age)) *
+        Math.exp(-distance * distance * 0.45);
     }
-    const wet = visible * (.56 + .44 * Math.min(1, splashLight));
+    const wet = visible * (0.56 + 0.44 * Math.min(1, splashLight));
     glyph(i, {
-      color: 'rgb('+Math.round(217-69*wet)+','+Math.round(254-31*wet)+','+Math.round(117+138*wet)+')',
+      color:
+        "rgb(" +
+        Math.round(217 - 69 * wet) +
+        "," +
+        Math.round(254 - 31 * wet) +
+        "," +
+        Math.round(117 + 138 * wet) +
+        ")",
       y: 0.06 * em * press,
       scaleY: 1 - (ruby ? 0.026 : 0.069) * press,
       scaleX: 1 + 0.032 * press,
@@ -137,10 +164,8 @@ function rain({ ctx: c, t, w, em, ruby, ink, glyph, count, accent }) {
   }
 }
 
-// Coordinates are anchored at the lip of the breaker. The two ends of the
-// swell stay attached to the edges of the word as the barrel travels across.
 function breaker(c, left, right, curl, accent) {
-  c.fillStyle = '#2261ab';
+  c.fillStyle = "#2261ab";
   c.beginPath();
   c.moveTo(left, 0.82);
   c.bezierCurveTo(left * 0.52, 0.87, -0.79, 0.53, -0.614, 0.329);
@@ -162,7 +187,7 @@ function breaker(c, left, right, curl, accent) {
   c.bezierCurveTo(-0.53, 0.871, left * 0.37, 0.956, left, 0.82);
   c.fill();
 
-  c.fillStyle = '#60e3d4';
+  c.fillStyle = "#60e3d4";
   c.beginPath();
   c.moveTo(Math.max(left, -1.25), 0.758);
   c.bezierCurveTo(-0.733, 0.61, -0.457, -0.019, 0.05, 0.075);
@@ -174,7 +199,6 @@ function breaker(c, left, right, curl, accent) {
   c.bezierCurveTo(right * 0.56, 0.948, -0.46, 0.941, 0.096, 0.25);
   c.fill();
 
-  // A continuous scalloped cap curls over the hollow, then breaks into spray.
   c.save();
   c.scale(1, 0.68 + 0.32 * curl);
   c.fillStyle = foam;
@@ -212,15 +236,28 @@ function ocean({ ctx: c, t, w, em, glyph, count, accent }) {
   c.globalAlpha *= visible;
   c.translate(crest, top);
   c.scale(sx, 0.2 + 0.712 * swell);
-  breaker(c, (-half - 0.41 - crest) / sx, (half + 0.35 - crest) / sx, curl, accent);
+  breaker(
+    c,
+    (-half - 0.41 - crest) / sx,
+    (half + 0.35 - crest) / sx,
+    curl,
+    accent,
+  );
   for (let i = 0; i < 3; i++) {
     const p = (t - 0.29 - 0.094 * i) / 0.35;
     if (p < 0 || p > 1) continue;
     c.save();
     c.globalAlpha *= smooth(0, 0.14, p) * (1 - smooth(0.74, 1, p));
     const r = 0.043 + 0.009 * i;
-    bead(c, 0.254 + 0.419 * p, 0.096 - (0.49 + 0.16 * i) * p + 1.168 * p * p,
-      r, r * 1.42, Math.atan2(-0.419, 2.336 * p - 0.49 - 0.16 * i), foam);
+    bead(
+      c,
+      0.254 + 0.419 * p,
+      0.096 - (0.49 + 0.16 * i) * p + 1.168 * p * p,
+      r,
+      r * 1.42,
+      Math.atan2(-0.419, 2.336 * p - 0.49 - 0.16 * i),
+      foam,
+    );
     c.restore();
   }
   c.restore();
@@ -230,7 +267,9 @@ function ocean({ ctx: c, t, w, em, glyph, count, accent }) {
     const d = (x - crest) / (0.78 * sx);
     const lift = Math.exp(-d * d) * swell;
     glyph(i, {
-      y: em * (0.025 * Math.sin(2 * Math.PI * progress) * visible - 0.156 * lift),
+      y:
+        em *
+        (0.025 * Math.sin(2 * Math.PI * progress) * visible - 0.156 * lift),
       rotate: 0.208 * d * lift,
       scaleY: 1 + 0.034 * lift,
     });
@@ -239,26 +278,119 @@ function ocean({ ctx: c, t, w, em, glyph, count, accent }) {
 
 export default [
   {
-    id: 'rain',
-    color: '#72ceff',
+    id: "rain",
+    color: "#72ceff",
     duration: 2320,
     words: {
-      es: ["lluvia", "llueve", "llovía", "lloviendo", "llovizna", "aguacero", "chaparrón", "llover", "llovió", "lloverá", "lluvias"],
-      ca: ["pluja", "plou", "plovia", "plovent", "plugim", "ruixat", "xàfec", "ploure", "plourà", "plogut", "pluges"],
-      en: ["rain", "rains", "raining", "rainy", "raindrop", "raindrops", "drizzle", "downpour", "rained", "drizzling"],
-      ja: ["雨", "あめ", "小雨", "こさめ", "大雨", "おおあめ", "雨粒", "あまつぶ", "雨降り", "あめふり", "雨音", "あまおと", "雨の日"],
+      es: [
+        "lluvia",
+        "llueve",
+        "llovía",
+        "lloviendo",
+        "llovizna",
+        "aguacero",
+        "chaparrón",
+        "llover",
+        "llovió",
+        "lloverá",
+        "lluvias",
+      ],
+      ca: [
+        "pluja",
+        "plou",
+        "plovia",
+        "plovent",
+        "plugim",
+        "ruixat",
+        "xàfec",
+        "ploure",
+        "plourà",
+        "plogut",
+        "pluges",
+      ],
+      en: [
+        "rain",
+        "rains",
+        "raining",
+        "rainy",
+        "raindrop",
+        "raindrops",
+        "drizzle",
+        "downpour",
+        "rained",
+        "drizzling",
+      ],
+      ja: [
+        "雨",
+        "あめ",
+        "小雨",
+        "こさめ",
+        "大雨",
+        "おおあめ",
+        "雨粒",
+        "あまつぶ",
+        "雨降り",
+        "あめふり",
+        "雨音",
+        "あまおと",
+        "雨の日",
+      ],
     },
     draw: rain,
   },
   {
-    id: 'ocean',
-    color: '#239fcf',
+    id: "ocean",
+    color: "#239fcf",
     duration: 2460,
     words: {
-      es: ["mar", "mares", "océano", "océanos", "ola", "olas", "oleaje", "marea", "mareas"],
-      ca: ["mar", "mars", "oceà", "oceans", "ona", "ones", "onatge", "marea", "marees"],
-      en: ["sea", "seas", "ocean", "oceans", "wave", "waves", "tide", "surf", "tides", "tidal wave"],
-      ja: ["海", "うみ", "波", "なみ", "海原", "うなばら", "大波", "おおなみ", "波音", "なみおと", "波しぶき", "なみしぶき"],
+      es: [
+        "mar",
+        "mares",
+        "océano",
+        "océanos",
+        "ola",
+        "olas",
+        "oleaje",
+        "marea",
+        "mareas",
+      ],
+      ca: [
+        "mar",
+        "mars",
+        "oceà",
+        "oceans",
+        "ona",
+        "ones",
+        "onatge",
+        "marea",
+        "marees",
+      ],
+      en: [
+        "sea",
+        "seas",
+        "ocean",
+        "oceans",
+        "wave",
+        "waves",
+        "tide",
+        "surf",
+        "tides",
+        "tidal wave",
+      ],
+      ja: [
+        "海",
+        "うみ",
+        "波",
+        "なみ",
+        "海原",
+        "うなばら",
+        "大波",
+        "おおなみ",
+        "波音",
+        "なみおと",
+        "波しぶき",
+        "なみしぶき",
+      ],
     },
     draw: ocean,
   },

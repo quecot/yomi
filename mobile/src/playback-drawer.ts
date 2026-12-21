@@ -1,7 +1,5 @@
 import { profileKey } from "./profile";
 import { t } from "./i18n";
-// Ignore finger jitter before taking over a tap. A longer vertical pull
-// commits the change even if it starts on a playback button.
 const dragStart = 12;
 const toggleDistance = 28;
 
@@ -24,15 +22,17 @@ export function playbackDrawer(
   let animation: Animation | undefined;
   let suppressClick = false;
   let hintTimer = 0;
-  let drag: {
-    id: number;
-    x: number;
-    y: number;
-    height: number;
-    vertical: boolean;
-    hintOnTap: boolean;
-    stop: AbortController;
-  } | undefined;
+  let drag:
+    | {
+        id: number;
+        x: number;
+        y: number;
+        height: number;
+        vertical: boolean;
+        hintOnTap: boolean;
+        stop: AbortController;
+      }
+    | undefined;
 
   function hint() {
     window.clearTimeout(hintTimer);
@@ -47,7 +47,6 @@ export function playbackDrawer(
       : t("Mostrar controles de reproducción");
     handle.setAttribute("aria-label", label);
     handle.title = label;
-    // The one way back to the current verse must stay reachable in either mode.
     if (expanded && !panel.contains(follow)) source.before(follow);
     if (!expanded && panel.contains(follow)) footer.append(follow);
     if (!expanded && panel.contains(doc.activeElement))
@@ -76,7 +75,12 @@ export function playbackDrawer(
     }
     const height = panel.scrollHeight;
     const end = open ? height : 0;
-    if (reduced.matches || !panel.animate || !height || Math.abs(start - end) < 1) {
+    if (
+      reduced.matches ||
+      !panel.animate ||
+      !height ||
+      Math.abs(start - end) < 1
+    ) {
       finish();
       onResize();
       return;
@@ -96,14 +100,16 @@ export function playbackDrawer(
     };
   }
 
-  // A swipe starting on play or skip must not trigger the button on release.
-  footer.addEventListener("click", (event) => {
-    if (!suppressClick || !pointerClick(event)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }, true);
+  footer.addEventListener(
+    "click",
+    (event) => {
+      if (!suppressClick || !pointerClick(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
   handle.addEventListener("click", (event) => {
-    // Keep the native button action for keyboard and assistive activation.
     if (!pointerClick(event) && !drag && !handle.hidden) setExpanded(!expanded);
   });
   footer.addEventListener("pointerdown", (event) => {
@@ -111,8 +117,6 @@ export function playbackDrawer(
     suppressClick = false;
     const target = event.target as Element;
     if (target.closest("#progress, #follow")) return;
-    // WebKit can drop the button's click if we reveal the handle or move
-    // pointer capture off its icon between touch down and touch up.
     const stop = new AbortController();
     drag = {
       id: event.pointerId,
@@ -167,7 +171,11 @@ export function playbackDrawer(
       return;
     }
     const dy = event.clientY - y;
-    setExpanded(event.type === "pointerup" && Math.abs(dy) >= toggleDistance ? dy < 0 : expanded);
+    setExpanded(
+      event.type === "pointerup" && Math.abs(dy) >= toggleDistance
+        ? dy < 0
+        : expanded,
+    );
   }
   function reset() {
     stopTracking();

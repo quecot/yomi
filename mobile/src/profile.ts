@@ -1,20 +1,26 @@
-// The server selects the profile from the signed session. This marker only
-// isolates local state and lets the server reject a different tab's edits.
-export const guest = typeof document !== "undefined" &&
+export const guest =
+  typeof document !== "undefined" &&
   document.documentElement?.dataset?.profile === "guest";
 
-const epoch = Number(typeof document !== "undefined" && document.documentElement?.dataset?.epoch || 0);
+const epoch = Number(
+  (typeof document !== "undefined" &&
+    document.documentElement?.dataset?.epoch) ||
+    0,
+);
 const scope = guest ? "yomi:guest:" : "";
 const version = (n: number) => "yomi:history:" + n + ":";
-const personal = /^(?:reading-sync:|readings:|offset:|version:|lyric-prefs:|yomi:passport:|yomi:carriage:|furigana$|katakana$|word-effects$|word-effect-mode$)/;
+const personal =
+  /^(?:reading-sync:|readings:|offset:|version:|lyric-prefs:|yomi:passport:|yomi:carriage:|furigana$|katakana$|word-effects$|word-effect-mode$)/;
 
-// Epoch zero keeps every existing device's storage keys. A pending upload
-// from an old tab can never be read by a freshly cleared profile.
 export const profileKey = (key: string) =>
   scope + (epoch && personal.test(key) ? version(epoch) : "") + key;
 export function profilePath(path: string) {
-  const params = [guest && "view=guest", epoch && "epoch=" + epoch].filter(Boolean);
-  return params.length ? path + (path.includes("?") ? "&" : "?") + params.join("&") : path;
+  const params = [guest && "view=guest", epoch && "epoch=" + epoch].filter(
+    Boolean,
+  );
+  return params.length
+    ? path + (path.includes("?") ? "&" : "?") + params.join("&")
+    : path;
 }
 
 const marker = "yomi:active-profile";
@@ -30,11 +36,14 @@ function clearOldCopies(current: number) {
         if (!key?.startsWith(scope)) continue;
         const suffix = key.slice(scope.length);
         const prior = /^yomi:history:(\d+):/.exec(suffix);
-        if (personal.test(suffix) || (prior && +prior[1] < current)) store.removeItem(key);
+        if (personal.test(suffix) || (prior && +prior[1] < current))
+          store.removeItem(key);
       }
-    } catch { /* Storage may be unavailable. Versioned keys remain isolated. */ }
+    } catch {}
   }
-  try { localStorage.setItem(lastEpoch, String(current)); } catch {}
+  try {
+    localStorage.setItem(lastEpoch, String(current));
+  } catch {}
 }
 
 let leaving = false;
@@ -47,7 +56,9 @@ export function profileCleared(next: number) {
 }
 
 export function signedOut() {
-  try { localStorage.removeItem(marker); } catch {}
+  try {
+    localStorage.removeItem(marker);
+  } catch {}
 }
 
 export function bindProfile() {
@@ -55,12 +66,15 @@ export function bindProfile() {
   if (guest || epoch) {
     for (const form of document.querySelectorAll<HTMLFormElement>(
       'form[action^="/api/"], form[action="/logout"]',
-    )) form.action = profilePath(form.getAttribute("action")!);
+    ))
+      form.action = profilePath(form.getAttribute("action")!);
   }
-  // Signing out or switching profiles in another tab must also dismiss an
-  // old player. Check pages restored by the iOS back/forward cache as well.
   const view = (guest ? "guest" : "owner") + (epoch ? ":" + epoch : "");
-  try { localStorage.setItem(marker, view); } catch { return; }
+  try {
+    localStorage.setItem(marker, view);
+  } catch {
+    return;
+  }
   function check() {
     const latest = Number(localStorage.getItem(lastEpoch));
     if (latest > epoch) return profileCleared(latest);
@@ -68,10 +82,10 @@ export function bindProfile() {
     document.documentElement.hidden = true;
     location.replace("/");
   }
-  window.addEventListener("storage", event => {
+  window.addEventListener("storage", (event) => {
     if (event.key === marker || event.key === lastEpoch || !event.key) check();
   });
-  window.addEventListener("pageshow", event => {
+  window.addEventListener("pageshow", (event) => {
     if (event.persisted) check();
   });
 }

@@ -8,7 +8,6 @@ const white = "#fffdf2";
 const sin = Math.sin;
 const shapes = new Map<string, Path2D>();
 
-// Fixed silhouettes shared by the four little townsfolk.
 function shape(c: Pen, paint: Paint, d: string, width = 0) {
   let p = shapes.get(d);
   if (!p) {

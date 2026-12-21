@@ -22,8 +22,6 @@ const idle = 2 * 60 * 60 * 1000;
 
 type Seen = Pick<Encounter, "id" | "look" | "at" | "zone">;
 
-// Keep the first pair on board even if a listener skips before the two
-// windows first come into view. Once stamped, use the listener's passport.
 function familiarDraw(
   history: readonly Seen[],
   now: number,
@@ -36,13 +34,11 @@ function familiarDraw(
     const { left, right } = previous;
     return { ...board(previous, random), left, right };
   }
-  // A badly set clock on an old offline client must not mask a recent trip.
   const last = history.reduce<Seen | undefined>((latest, item) => {
     if (Math.abs(now - item.at) >= encounterInterval) return latest;
     return !latest || item.at > latest.at ? item : latest;
   }, undefined);
   if (!last) return;
-  // Reconstruct the local civil date using the last sighting's UTC offset.
   const local = new Date(now - last.zone * 60_000);
   const active = celebrations(
     new Date(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()),
@@ -51,7 +47,6 @@ function familiarDraw(
     history.some((e) => e.id === p.id && e.look === costume(p, active));
   if (replay && seen(replay.left) && seen(replay.right)) return replay;
 
-  // Look 5 exists only on its calendar dates. Its underlying roll is 1.
   const seats: Rider[] = [];
   for (const entry of history) {
     const seat = {
@@ -61,8 +56,6 @@ function familiarDraw(
     if (costume(seat, active) === entry.look) seats.push(seat);
   }
   const regular = seats.filter((p) => rarity(p.id) === "regular");
-  // A seasonal outfit can expire at midnight before a brand-new passport
-  // has two other riders. Keep the pair rather than draw two new strangers.
   if (!regular.length || !seats.some((p) => p.id !== regular[0].id))
     return previous;
   const fresh = (p: Rider) =>
@@ -78,8 +71,6 @@ function familiarDraw(
   return { ...board(previous, random), left, right };
 }
 
-// The last ticket is the train on screen. Each device reads the same draw
-// from the owner's object, regardless of the order in which it joined.
 export function trainSession(
   store: Store,
   random: () => number = Math.random,
@@ -110,12 +101,10 @@ export function trainSession(
     const expired = now - seen >= idle;
     const active = previous?.[0] === id ? previous[1] : undefined;
     if (active && !expired) {
-      // Frequent playback samples only touch this in-memory clock.
       seen = now;
       return active;
     }
 
-    // A long pause can retire the other tickets, never the current carriage.
     const tickets = expired ? [] : recent.slice();
     const index = tickets.findIndex(([track]) => track === id);
     const replay = index < 0 ? undefined : tickets.splice(index, 1)[0];

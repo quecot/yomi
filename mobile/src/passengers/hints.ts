@@ -4,7 +4,6 @@ import type { Passenger } from "./catalogue";
 const halloween = "En la noche de los sustos";
 const christmas = "Al sonar los villancicos";
 
-// Keep the clues in calendar order, with the three movable holidays last.
 const hints: Record<Passenger, Message> = {
   daruma: "Con el primer sol del año",
   shiba: "Al pasar la cabalgata de Reyes",

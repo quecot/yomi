@@ -2,8 +2,6 @@ import { clamp, smooth, type Season } from "./daylight";
 import { box, dot, glow, oval, path, ramp, taper, tau, type Pen } from "./ink";
 import { circuit, pitch } from "./miniature";
 
-// The train greets us at the front of the set. Use the same angle for the
-// record label, the terrain and all the anchors, before applying camera tilt.
 export const greeting = 3.95;
 export const revolution = circuit / 2;
 export function recordPose(seconds: number) {
@@ -63,8 +61,6 @@ const seasons: Record<
   },
 };
 
-// The curved footprint leaves the spindle and the two fixed rails clear
-// throughout the turn. All horizontal details live in the record plane.
 function ground(c: Pen, pose: Pose, season: Season) {
   const winter = season === "winter";
   const radius = 87,
@@ -76,8 +72,6 @@ function ground(c: Pen, pose: Pose, season: Season) {
   c.save();
   c.scale(1, pitch);
   function rim(dy: number, r: number, paint: string | CanvasGradient) {
-    // A wide, gradient-stroked arc can leave vertical streaks beyond its
-    // round caps on iOS. Fill one closed outline, including both ends.
     c.save();
     c.translate(0, dy / pitch);
     c.rotate(pose.angle);
@@ -88,7 +82,6 @@ function ground(c: Pen, pose: Pose, season: Season) {
     c.arc(-x, z, r, start + Math.PI, start + tau);
     c.closePath();
     c.restore();
-    // Keep the light in screen space while the outline turns.
     c.fillStyle = paint;
     c.fill();
   }
@@ -122,8 +115,6 @@ function puff(c: Pen, x: number, y: number, r: number, colors: Swatch) {
   dot(c, x, y, r, g);
 }
 
-// The canopy has depth too. The outer boughs come forward on the return
-// trip, while the highlights stay at the upper left, facing the light.
 const crown = [
   [-14, -10, 45, 15],
   [13, -12, 42, 17],
@@ -167,7 +158,6 @@ function tree(c: Pen, pose: Pose, season: Season) {
   const tip = pose.point(3, -1);
   puff(c, tip.x, tip.z * pitch - 55, 17, colors);
   puff(c, 0, -40, 18, colors);
-  // Soften the join of the overlapping lobes as they round the trunk.
   for (const [u, v, h, r] of crown) {
     const { x, z } = pose.point(u, v);
     if (z <= -3) continue;
@@ -217,9 +207,6 @@ function pine(c: Pen, s: number, snow: boolean) {
   c.restore();
 }
 
-// Fuji is an elliptical cone. A horizontal section projects to an ellipse
-// with a sloping diameter. Trace its two extremes and the near half of its
-// base, then put the snow line on that same surface in local coordinates.
 function mountain(c: Pen, pose: Pose, season: Season) {
   const height = 78;
   function ring(h: number) {
@@ -321,8 +308,6 @@ export function musicMark(c: Pen, color: string) {
   path(c, color, [-8, -6, 10.45, -9, 10.45, -3.7, -8, -0.7]);
 }
 
-// Keep both uprights vertical. Construct the casing from the projected
-// corners so that there is a visible edge even when the face is end-on.
 function sign(c: Pen, pose: Pose) {
   const yaw = pose.angle + signYaw;
   const cos = Math.cos(yaw),
@@ -400,8 +385,6 @@ function sign(c: Pen, pose: Pose) {
   c.restore();
 }
 
-// Everything below is measured from the centre of the vinyl, in its own
-// coordinate system. A change of azimuth only changes projected depth.
 type Model = "tree" | "pine" | "bush" | "sign" | "fuji";
 const anchors: [Model, number, number, number][] = [
   ["fuji", 0, -89, 1],
@@ -427,7 +410,6 @@ const anchors: [Model, number, number, number][] = [
   ["bush", -52, -34, 6],
   ["bush", -61, -27, 4.5],
 ];
-// Pop each piece up from its own mounting point once as the scene arrives.
 const entryDelay = {
   fuji: 0.07,
   pine: 0.2,
@@ -462,8 +444,6 @@ export function diorama(c: Pen, pose: Pose, season: Season, elapsed: number) {
     localZ: z,
     s,
   }));
-  // A wide model can hide a tree well before their centres line up.
-  // Compare against its supporting plane instead of sorting by centre.
   function sideOf(large: (typeof pieces)[number], p: (typeof pieces)[number]) {
     const x = p.localX - large.localX,
       z = p.localZ - large.localZ;
@@ -476,8 +456,6 @@ export function diorama(c: Pen, pose: Pose, season: Season, elapsed: number) {
       );
     return p.z - large.z;
   }
-  // Only overlapping silhouettes impose a drawing order. A prop on
-  // the far side of the record cannot affect the order of a nearby pair.
   function paint(a: (typeof pieces)[number]) {
     if (a.painted) return;
     a.painted = true;
@@ -541,7 +519,6 @@ export function drift(c: Pen, t: number, season: Season) {
       if (firefly) glow(c, x, y, 7, "#ffee745e");
       dot(c, x, y, 0.8 + 0.38 * (i % 4), snow ? "#fffefd" : "#fff1a7");
     } else {
-      // A fallen petal keeps the position the branch had on release.
       const start = recordPose(t - (u * revolution) / 2).point(treeX, treeZ);
       const x =
         start.x + Math.cos(i * 3) * 15 - 43 * u + 9 * Math.sin(i + u * 9);

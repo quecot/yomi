@@ -73,8 +73,6 @@ export function oval(
   c.fill();
 }
 
-// A curved, tapering silhouette with a broad root. The control point
-// determines the bend and the two radii let the tip close to a point.
 export function taper(
   c: Pen,
   color: Paint,

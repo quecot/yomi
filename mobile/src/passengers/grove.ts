@@ -94,7 +94,6 @@ function paw(
   oval(c, x, y, 2.53, 3.22, coat, angle);
 }
 
-// The notch at the top of each petal distinguishes cherry blossom from plum.
 function blossom(c: Pen) {
   for (let i = 0; i < 5; i++) {
     c.rotate(Math.PI * 0.4);
@@ -668,8 +667,6 @@ function tanuki(c: Pen, look: number, t: number) {
   if (kettle) kettleSpout(c, t);
 }
 
-// Calendar costumes
-
 function egg(c: Pen, turquoise: boolean) {
   c.beginPath();
   c.moveTo(0, -6.54);
@@ -788,7 +785,6 @@ function halloween(c: Pen, t: number) {
 
 function goldenWeek(c: Pen, t: number) {
   const sway = wave(t * 2.18);
-  // Lift the viewfinder to one eye, squeeze the shutter and lower it.
   const shutter = Math.max(0, Math.sin(t * 1.96));
   const lift = shutter ** 3;
   place(c, -0.92, -0.86, -0.05 + 0.053 * sway, () => {

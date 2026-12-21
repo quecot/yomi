@@ -1,4 +1,3 @@
-/* Pasaportes lives in the existing library sheet. */
 #open-passport {
   width: 100%;
   display: flex;
@@ -20,7 +19,6 @@
   width: 18px;
 }
 #passport-summary {
-  /* Keep the name and the actions in place during the first sync. */
   min-height: 16px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -284,7 +282,6 @@
 #seasonal-dates[data-active] {
   color: var(--lime);
 }
-/* The calendar is lime in the grid while the seasonal design is available. */
 #passport-today,
 #passenger-grid button[data-today] {
   --calendar: var(--lime);
@@ -309,14 +306,14 @@
   height: 10px;
   border: 1px solid currentColor;
   border-radius: 3px;
-  background: linear-gradient(currentColor 3px, transparent 3px),
-    radial-gradient(circle at 50% 64%, currentColor 1.25px, transparent 1.5px) #24272b;
+  background:
+    linear-gradient(currentColor 3px, transparent 3px),
+    radial-gradient(circle at 50% 64%, currentColor 1.25px, transparent 1.5px)
+      #24272b;
   box-shadow: 0 0 0 1.5px #24272b;
   pointer-events: none;
 }
 
-/* A ticket takes the existing song row (the brand on desktop). The
-   recording and player remain mounted, so nothing reflows below it. */
 .ride-announcement {
   position: absolute;
   width: 1px;
@@ -343,12 +340,20 @@ header:has(#ride-ticket:not([hidden])) > :is(#song, #brand) {
   text-shadow: none;
   background: linear-gradient(107deg, #fffcea, var(--stock) 67%);
   mask:
-    radial-gradient(circle at var(--split) top, transparent 4px, #000 4.7px) top / 100% 51% no-repeat,
-    radial-gradient(circle at var(--split) bottom, transparent 4px, #000 4.7px) bottom / 100% 51% no-repeat;
+    radial-gradient(circle at var(--split) top, transparent 4px, #000 4.7px)
+      top / 100% 51% no-repeat,
+    radial-gradient(circle at var(--split) bottom, transparent 4px, #000 4.7px)
+      bottom / 100% 51% no-repeat;
 }
-#ride-ticket[data-paper="event"] { --stock: #d4eff9; }
-#ride-ticket[data-paper="gold"] { --stock: #ffe6ab; }
-#ride-ticket.pair { --split: 50%; }
+#ride-ticket[data-paper="event"] {
+  --stock: #d4eff9;
+}
+#ride-ticket[data-paper="gold"] {
+  --stock: #ffe6ab;
+}
+#ride-ticket.pair {
+  --split: 50%;
+}
 #ride-ticket::after {
   position: absolute;
   content: "";
@@ -385,27 +390,57 @@ header:has(#ride-ticket:not([hidden])) > :is(#song, #brand) {
   white-space: nowrap;
   text-overflow: ellipsis;
   line-height: 1.24;
-  letter-spacing: -.02em;
+  letter-spacing: -0.02em;
 }
-#ride-ticket small { font-size: clamp(12px, 4.45cqw, 14px); color: #3a505d; }
-#ride-ticket strong { font-size: clamp(15px, 6.4cqw, 20px); font-weight: 740; }
-#ride-ticket canvas { width: min(17cqw, 53px, var(--song-bar) * .87); height: auto; flex: none; }
+#ride-ticket small {
+  font-size: clamp(12px, 4.45cqw, 14px);
+  color: #3a505d;
+}
+#ride-ticket strong {
+  font-size: clamp(15px, 6.4cqw, 20px);
+  font-weight: 740;
+}
+#ride-ticket canvas {
+  width: min(17cqw, 53px, var(--song-bar) * 0.87);
+  height: auto;
+  flex: none;
+}
 #ride-ticket .ride-stamp {
   box-sizing: border-box;
   padding: 0 6px;
   width: var(--stub);
 }
-#ride-ticket.pair button { gap: 2cqw; padding: 0 2.15cqw; }
-#ride-ticket.pair small { font-size: clamp(11px, 3.95cqw, 13px); }
-#ride-ticket.pair strong { font-size: clamp(14px, 5cqw, 16px); }
-#ride-ticket.pair canvas { width: 12.25cqw; }
-@container (width < 261px) {
-  #ride-ticket.pair button { gap: 1.5cqw; padding: 0 1.5cqw; }
-  #ride-ticket.pair small { font-size: 10.5px; }
+#ride-ticket.pair button {
+  gap: 2cqw;
+  padding: 0 2.15cqw;
 }
-#ride-peeks { display: none; }
-header:has(#tools-toggle:not([hidden])[aria-expanded="true"] + #ride-peeks:not([hidden])) {
-  > :is(#song, #brand, #ride-ticket) { display: none; }
+#ride-ticket.pair small {
+  font-size: clamp(11px, 3.95cqw, 13px);
+}
+#ride-ticket.pair strong {
+  font-size: clamp(14px, 5cqw, 16px);
+}
+#ride-ticket.pair canvas {
+  width: 12.25cqw;
+}
+@container (width < 261px) {
+  #ride-ticket.pair button {
+    gap: 1.5cqw;
+    padding: 0 1.5cqw;
+  }
+  #ride-ticket.pair small {
+    font-size: 10.5px;
+  }
+}
+#ride-peeks {
+  display: none;
+}
+header:has(
+  #tools-toggle:not([hidden])[aria-expanded="true"] + #ride-peeks:not([hidden])
+) {
+  > :is(#song, #brand, #ride-ticket) {
+    display: none;
+  }
   nav {
     flex: 1;
     min-width: 0;
@@ -417,9 +452,14 @@ header:has(#tools-toggle:not([hidden])[aria-expanded="true"] + #ride-peeks:not([
     margin-right: auto;
     gap: 2px;
   }
-  #tools, #tools button { min-width: 0; }
+  #tools,
+  #tools button {
+    min-width: 0;
+  }
   @media (max-width: 360px) {
-    nav { margin-inline: -10px; }
+    nav {
+      margin-inline: -10px;
+    }
   }
 }
 nav #ride-peeks button {
@@ -439,10 +479,11 @@ header[data-new-ride] #tools-toggle,
 header[data-new-ride] #library,
 #open-passport[data-new-ride],
 #passenger-grid [data-new-ride],
-#designs [data-new-ride] { position: relative; }
-/* A collapsed toolbar points to the caret. Once expanded, point to the
-   individual tickets and to the library for anything from earlier songs. */
-header[data-new-ride]:has(#ride-ticket[hidden]) #tools-toggle[aria-expanded="false"]::after,
+#designs [data-new-ride] {
+  position: relative;
+}
+header[data-new-ride]:has(#ride-ticket[hidden])
+  #tools-toggle[aria-expanded="false"]::after,
 header[data-new-ride]:has(#tools-toggle[hidden]) #library::before,
 header[data-other-rides] #library::before,
 #ride-peeks button::after,
@@ -460,10 +501,21 @@ header[data-other-rides] #library::before,
   top: 4px;
   pointer-events: none;
 }
-#ride-peeks button::after { top: 3px; right: 0; }
+#ride-peeks button::after {
+  top: 3px;
+  right: 0;
+}
 #passenger-grid [data-new-ride]::before,
-#designs [data-new-ride]::before { left: 2px; right: auto; top: 2px; }
-#open-passport[data-new-ride]::before { right: 46px; top: 50%; transform: translateY(-50%); }
+#designs [data-new-ride]::before {
+  left: 2px;
+  right: auto;
+  top: 2px;
+}
+#open-passport[data-new-ride]::before {
+  right: 46px;
+  top: 50%;
+  transform: translateY(-50%);
+}
 #passenger-grid [data-new-ride]:not([data-new-ride=""])::before {
   content: attr(data-new-ride);
   display: grid;
@@ -480,37 +532,64 @@ header[data-other-rides] #library::before,
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
-#spotify { position: relative; }
+#spotify {
+  position: relative;
+}
 #ride-reflection {
   position: absolute;
-  /* Reserve space for sparks without scaling the frame with the cover. */
   inset: -20px;
   width: calc(100% + 40px);
   height: calc(100% + 40px);
   pointer-events: none;
 }
-/* Only the compact cover in the toolbar shares the returning rider's glint. */
 #player > #song #ride-reflection,
-body:not(:has(.rail-scene.visible.backdrop:not(.plain, .looking))) #ride-reflection {
+body:not(:has(.rail-scene.visible.backdrop:not(.plain, .looking)))
+  #ride-reflection {
   display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #ride-ticket { animation: issue-ticket 4460ms both; }
+  #ride-ticket {
+    animation: issue-ticket 4460ms both;
+  }
   #ride-ticket:is(:focus-within, :active) {
     animation-play-state: paused;
     opacity: 1 !important;
     transform: none !important;
   }
-  #ride-ticket .ride-stamp { animation: punch-ticket 235ms 310ms both; }
+  #ride-ticket .ride-stamp {
+    animation: punch-ticket 235ms 310ms both;
+  }
   @keyframes issue-ticket {
-    0% { opacity: 0; transform: translateX(-18px); }
-    5% { opacity: 1; transform: translateX(2px); }
-    10%, 94% { opacity: 1; transform: none; }
-    100% { opacity: 0; transform: translateX(-12px); }
+    0% {
+      opacity: 0;
+      transform: translateX(-18px);
+    }
+    5% {
+      opacity: 1;
+      transform: translateX(2px);
+    }
+    10%,
+    94% {
+      opacity: 1;
+      transform: none;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
   }
   @keyframes punch-ticket {
-    0% { opacity: 0; transform: scale(1.48) rotate(-5deg); }
-    70% { opacity: 1; transform: scale(.95); }
-    100% { opacity: 1; transform: none; }
+    0% {
+      opacity: 0;
+      transform: scale(1.48) rotate(-5deg);
+    }
+    70% {
+      opacity: 1;
+      transform: scale(0.95);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
   }
 }

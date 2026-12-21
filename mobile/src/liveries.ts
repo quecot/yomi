@@ -1,5 +1,3 @@
-// Enamel, shaded sill, surround and roof. Warm and cool pairs are chosen
-// together so the outlines and the three faces stay legible at phone size.
 export const liveries = [
   ["#fa5146", "#b52442", "#fff1c3", "#30396b"],
   ["#16b5a0", "#117282", "#fff2c8", "#21576b"],

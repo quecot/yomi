@@ -12,8 +12,6 @@ export function sheets(sheet: HTMLDialogElement) {
   const stack: { id: string; scroll: number; focus: HTMLElement | null }[] = [];
   let dirty: () => boolean = () => false,
     pending = false;
-  // Keep only the current wording of each dynamic field. Detached result
-  // rows can be collected, and cached or stacked panels stay translated.
   const bindings = new WeakMap<Element, () => void>();
   function bind(node: Element, update?: () => void) {
     if (update) {
@@ -176,7 +174,12 @@ export function sheets(sheet: HTMLDialogElement) {
     )
       dismiss(true);
   };
-  sheetDrag(sheet, handle, () => dismiss(true), () => pending);
+  sheetDrag(
+    sheet,
+    handle,
+    () => dismiss(true),
+    () => pending,
+  );
   return {
     bind,
     label,

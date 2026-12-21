@@ -30,9 +30,9 @@ export function passportSync(
 ) {
   if (!validPassportEdition(edition))
     throw RangeError("Invalid passport edition");
-  // An offline device may still have discoveries from before a reset.
-  // Keep queues disjoint, even when two tabs hold the same costume.
-  const base = profileKey(edition ? "yomi:passport:" + edition + ":" : "yomi:passport:");
+  const base = profileKey(
+    edition ? "yomi:passport:" + edition + ":" : "yomi:passport:",
+  );
   const prefix = base + "pending:";
   const readPrefix = base + "read:";
   const tickets = new Map<string, Encounter>();
@@ -53,15 +53,10 @@ export function passportSync(
     if (current && current.at <= entry.at) return false;
     tickets.set(key, entry);
     pending.set(key, entry);
-    // Before the first exchange this may be a design that was already
-    // read on another device. Queue it silently until we know.
     if (loaded && !current && !reads.has(key)) unread.add(key);
     return true;
   }
 
-  // The owner's permanent collection lives behind the authenticated API.
-  // Locally keep only unsent discoveries and reads, one key per design so that
-  // a second tab cannot replace the rest of the offline queue.
   function restore() {
     try {
       for (let i = 0; i < storage.length; i++) {
@@ -79,13 +74,9 @@ export function passportSync(
           const entry = JSON.parse(storage.getItem(key) || "null");
           if (validEncounter(entry) && key === prefix + keyOf(entry))
             enqueue(entry);
-        } catch {
-          /* Ignore an invalid entry without dropping the others. */
-        }
+        } catch {}
       }
-    } catch {
-      /* Storage is optional while the app is open. */
-    }
+    } catch {}
   }
   function accept(delta: PassportDelta, acknowledged: string[] = []) {
     for (const entry of delta.entries) {
@@ -99,17 +90,14 @@ export function passportSync(
         const stored = JSON.parse(storage.getItem(prefix + key) || "null");
         if (validEncounter(stored) && stored.at < entry.at) enqueue(stored);
         else storage.removeItem(prefix + key);
-      } catch {
-        /* A duplicate after a reload is safe. */
-      }
+      } catch {}
     }
     for (const key of acknowledged) {
       reads.delete(key);
-      try { storage.removeItem(readPrefix + key); } catch { /* Idempotent. */ }
+      try {
+        storage.removeItem(readPrefix + key);
+      } catch {}
     }
-    // A live event may beat an older HTTP reply. Keep the freshest snapshot,
-    // even while filling a gap in the ticket history. Overlay local work so
-    // that opening a ticket during its upload never flashes the dot back on.
     if (delta.unread && delta.version >= unreadVersion) {
       unreadVersion = delta.version;
       for (const key of unread) if (!pending.has(key)) unread.delete(key);
@@ -129,8 +117,7 @@ export function passportSync(
         again = false;
         const entries = Array.from(pending.values()).slice(0, batchSize);
         const request: PassportRequest = { since: version, entries };
-        // An offline ticket must exist by the time its read is processed.
-        const read = entries.map(keyOf).filter(key => reads.has(key));
+        const read = entries.map(keyOf).filter((key) => reads.has(key));
         for (const key of reads) {
           if (read.length === batchSize) break;
           if (!pending.has(key)) read.push(key);
@@ -140,7 +127,7 @@ export function passportSync(
         const delta = await exchange(request);
         if (
           !validDelta(delta, edition) ||
-          read.some(key => !delta.unread || delta.unread.includes(key)) ||
+          read.some((key) => !delta.unread || delta.unread.includes(key)) ||
           entries.some(
             (sent) =>
               !delta.entries.some(
@@ -158,8 +145,7 @@ export function passportSync(
     } catch {
       status = "waiting";
       changed();
-      if (!document.hidden)
-        retry = window.setTimeout(() => void sync(), 30000);
+      if (!document.hidden) retry = window.setTimeout(() => void sync(), 30000);
     } finally {
       running = false;
     }
@@ -169,7 +155,7 @@ export function passportSync(
     if (!validDelta(delta, edition) || delta.version <= version) return;
     accept(delta);
     if (delta.version === version + 1) version = delta.version;
-    else void sync(); // Fill any gap since the last acknowledged revision.
+    else void sync();
     changed();
   }
   function discover(entries: Encounter[]) {
@@ -185,17 +171,21 @@ export function passportSync(
         const key = keyOf(entry);
         const stored = storage.getItem(prefix + key);
         let earlier: unknown;
-        try { earlier = stored && JSON.parse(stored); } catch { /* Replace malformed data. */ }
-        if (validEncounter(earlier) && keyOf(earlier) === key && earlier.at <= entry.at)
+        try {
+          earlier = stored && JSON.parse(stored);
+        } catch {}
+        if (
+          validEncounter(earlier) &&
+          keyOf(earlier) === key &&
+          earlier.at <= entry.at
+        )
           enqueue(earlier);
         else storage.setItem(prefix + key, JSON.stringify(entry));
         if (storage.getItem(readPrefix + key)) {
           reads.add(key);
           unread.delete(key);
         }
-      } catch {
-        /* Try the live write even if storage is full. */
-      }
+      } catch {}
       count |= entry.side === "left" ? 1 : 2;
     }
     if (count) {
@@ -209,13 +199,17 @@ export function passportSync(
     if (!document.hidden) void sync();
   }
   function markRead(key: string) {
-    // A ticket can be opened from the grid during a failed initial sync,
-    // before we know whether it deserves a dot.
-    if (!tickets.has(key) || reads.has(key) || (!unread.has(key) && !pending.has(key)))
+    if (
+      !tickets.has(key) ||
+      reads.has(key) ||
+      (!unread.has(key) && !pending.has(key))
+    )
       return false;
     unread.delete(key);
     reads.add(key);
-    try { storage.setItem(readPrefix + key, "1"); } catch { /* Still send it. */ }
+    try {
+      storage.setItem(readPrefix + key, "1");
+    } catch {}
     void sync(false);
     return true;
   }

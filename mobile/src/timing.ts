@@ -1,8 +1,10 @@
-// UTF-16 offsets in the untouched verse, before trimming or adding readings.
 export type WordMark = { at: number; ms: number };
-// Only a missing line start is estimated here. Word estimates live in the
-// animation layer and are never exported as timestamps.
-export type Line = { ms: number; text: string; marks?: WordMark[]; estimated?: boolean };
+export type Line = {
+  ms: number;
+  text: string;
+  marks?: WordMark[];
+  estimated?: boolean;
+};
 export type Track = {
   id: string;
   title: string;
@@ -15,7 +17,6 @@ export type Timing = {
   starts: number[];
   rests: number[];
   matched?: number;
-  // Indices in starts, before rest markers or repeated lines are inserted.
   unmatched?: number[];
   provider?: "audio" | "lrc";
   reprises?: { index: number; ms: number }[];
@@ -139,14 +140,12 @@ const normalizedName = (s: string) =>
     .toLowerCase()
     .replace(/[\s\p{P}]/gu, "");
 const norm = (s: string) => normalizedName(simpleTitle(s || ""));
-// Only explicit version labels count. A word in a song title isn't evidence.
 export function instrumentalVersion(title: string) {
   return /(?:[([【]|\s[-–—~〜])\s*(?:instrumental|off[ -]?vocal|インストゥルメンタル|(?:オリジナル[・-]?)?カラオケ)(?:\s*(?:ver\.?|version))?\s*[)\]】\-–—~〜]?\s*$/i.test(
     title.normalize("NFKC"),
   );
 }
 export function instrumentalMatch(song: Track, results: Lyrics[]) {
-  // Don't simplify version names when deciding to hide lyrics.
   const title = normalizedName(song.title);
   const artist = normalizedName(song.artist);
   if (!title || !artist) return false;
@@ -173,7 +172,6 @@ function wordTimedLines(lrc: string, duration: number) {
     const until = Math.min(rows[i + 1]?.ms ?? duration, duration);
     if (!marks || ms < 0 || !validMarks(marks, ms, text.length, until))
       continue;
-    // A line onset, final hold or punctuation alone cannot animate a word.
     if (
       marks.some(
         (m) =>
@@ -207,8 +205,6 @@ export function bestMatch(song: Track, results: Lyrics[]) {
     .sort((a, b) => score(b) - score(a));
   const first = ranked[0];
   if (!first?.synced || ranked.length < 2) return first;
-  // Only break a top tie within the same recording. Keep version labels
-  // here, and never parse a lyric inside the sort comparator.
   const top = score(first);
   const seen = new Set([first.synced]);
   let best = first,

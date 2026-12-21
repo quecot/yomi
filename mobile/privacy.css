@@ -1,5 +1,6 @@
-/* Shared by the public notice, sign-in sheet and player settings. */
-.privacy-link, .privacy-contact a, .privacy-return {
+.privacy-link,
+.privacy-contact a,
+.privacy-return {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -14,10 +15,11 @@
   justify-content: center;
   margin: 9px auto 0;
   color: var(--muted);
-  font-size: .9rem;
+  font-size: 0.9rem;
   text-align: center;
 }
-.privacy-link svg, .privacy-contact a svg {
+.privacy-link svg,
+.privacy-contact a svg {
   width: 17px;
   height: 17px;
   flex: none;
@@ -30,17 +32,22 @@
   justify-content: space-between;
   font-weight: 500;
 }
-#prefs .privacy-link svg { color: var(--muted); }
+#prefs .privacy-link svg {
+  color: var(--muted);
+}
 .privacy-page {
   margin: clamp(24px, 6dvh, 70px) auto 0;
   width: min(100%, 580px);
   padding-bottom: max(22px, env(safe-area-inset-bottom));
 }
-main:has(.privacy-page) { height: auto; min-height: 100dvh; }
+main:has(.privacy-page) {
+  height: auto;
+  min-height: 100dvh;
+}
 .privacy-page h1 {
   font-size: clamp(28px, 5vw, 40px);
   line-height: 1.12;
-  letter-spacing: -.035em;
+  letter-spacing: -0.035em;
   margin-bottom: 24px;
 }
 .privacy-page .privacy-return {
@@ -62,7 +69,7 @@ main:has(.privacy-page) { height: auto; min-height: 100dvh; }
   text-align: start;
 }
 .privacy-copy p {
-  font-size: .965rem;
+  font-size: 0.965rem;
   line-height: 1.5;
   color: #c8cbcb;
 }
@@ -83,8 +90,12 @@ main:has(.privacy-page) { height: auto; min-height: 100dvh; }
   height: auto;
   transform: rotate(-1deg);
 }
-.privacy-sections { border-bottom: var(--rule); }
-.privacy-sections details { border-top: var(--rule); }
+.privacy-sections {
+  border-bottom: var(--rule);
+}
+.privacy-sections details {
+  border-top: var(--rule);
+}
 .privacy-sections summary {
   display: flex;
   gap: 12px;
@@ -94,28 +105,41 @@ main:has(.privacy-page) { height: auto; min-height: 100dvh; }
   padding: 13px 0;
   font-size: 1rem;
   font-weight: 550;
-  letter-spacing: -.012em;
+  letter-spacing: -0.012em;
   cursor: pointer;
   list-style: none;
   -webkit-tap-highlight-color: transparent;
 }
-.privacy-sections summary::-webkit-details-marker { display: none; }
+.privacy-sections summary::-webkit-details-marker {
+  display: none;
+}
 .privacy-sections summary svg {
   flex: none;
   width: 19px;
   height: 19px;
   color: var(--muted);
-  transition: transform .18s ease;
+  transition: transform 0.18s ease;
 }
 .privacy-sections details[open] summary svg {
   transform: rotate(180deg);
   color: var(--lime);
 }
-.privacy-sections details p { padding: 0 0 12px; }
-.privacy-sections details p:last-of-type { padding-bottom: 20px; }
-.privacy-contact { margin-top: 19px; }
-.privacy-contact p { font-size: .91rem; color: var(--muted); }
-.privacy-contact a { font-size: .92rem; }
+.privacy-sections details p {
+  padding: 0 0 12px;
+}
+.privacy-sections details p:last-of-type {
+  padding-bottom: 20px;
+}
+.privacy-contact {
+  margin-top: 19px;
+}
+.privacy-contact p {
+  font-size: 0.91rem;
+  color: var(--muted);
+}
+.privacy-contact a {
+  font-size: 0.92rem;
+}
 .privacy-link:focus-visible,
 .privacy-contact a:focus-visible,
 .privacy-copy summary:focus-visible,
@@ -125,25 +149,47 @@ main:has(.privacy-page) { height: auto; min-height: 100dvh; }
   border-radius: 6px;
 }
 @media (hover: hover) {
-  .privacy-link:hover, .privacy-return:hover, .privacy-copy summary:hover { color: var(--lime); }
+  .privacy-link:hover,
+  .privacy-return:hover,
+  .privacy-copy summary:hover {
+    color: var(--lime);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .privacy-sections summary svg { transition: none; }
+  .privacy-sections summary svg {
+    transition: none;
+  }
 }
 @media (max-width: 350px) {
-  .privacy-hero svg { width: 50px; }
+  .privacy-hero svg {
+    width: 50px;
+  }
 }
 @media (max-height: 680px) and (orientation: portrait) {
-  .intro:has(#pass) { padding: 8px 0; gap: 18px; }
-  .intro:has(#pass) .sleeve { max-height: 30dvh; }
+  .intro:has(#pass) {
+    padding: 8px 0;
+    gap: 18px;
+  }
+  .intro:has(#pass) .sleeve {
+    max-height: 30dvh;
+  }
 }
 @media (max-height: 420px) {
-  .intro:has(#pass) label { font-size: 1rem; margin-bottom: 6px; }
-  .intro:has(#pass) .primary { min-height: 46px; margin-top: 10px; }
-  .intro .privacy-link { margin-top: 2px; }
+  .intro:has(#pass) label {
+    font-size: 1rem;
+    margin-bottom: 6px;
+  }
+  .intro:has(#pass) .primary {
+    min-height: 46px;
+    margin-top: 10px;
+  }
+  .intro .privacy-link {
+    margin-top: 2px;
+  }
 }
-#reconnect-deadline, #settings-deadline {
-  font-size: .95rem;
+#reconnect-deadline,
+#settings-deadline {
+  font-size: 0.95rem;
   color: var(--text);
   padding: 14px 16px;
   margin: 0 0 18px;
@@ -153,12 +199,16 @@ main:has(.privacy-page) { height: auto; min-height: 100dvh; }
   line-height: 1.48;
   text-wrap: pretty;
 }
-#disconnect[data-recovery] button { color: #ff9f98; }
+#disconnect[data-recovery] button {
+  color: #ff9f98;
+}
 #disconnect-error {
   color: #ffaaa3;
-  font-size: .93rem;
+  font-size: 0.93rem;
   padding-bottom: 14px;
 }
 @media (max-height: 730px) and (orientation: portrait) {
-  #welcome:has(#reconnect-deadline:not([hidden])) .sleeve { display: none; }
+  #welcome:has(#reconnect-deadline:not([hidden])) .sleeve {
+    display: none;
+  }
 }

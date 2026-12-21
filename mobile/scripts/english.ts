@@ -46,10 +46,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 `;
 }
 
-// Split by three-letter prefix. WebKit only has to materialize ~4,600
-// short pages, not an object with 135,000 individual string properties.
-// Each stress-marked phoneme occupies one ASCII character. All lookups
-// are local, and Bun tests can use the original dictionary unmodified.
 export const englishDictionary: BunPlugin = {
   name: "compact-cmudict",
   setup(build) {
@@ -62,7 +58,6 @@ export const englishDictionary: BunPlugin = {
         const symbols = new Map<string, string>();
         const pages: Record<string, string> = Object.create(null);
         for (const [word, transcription] of Object.entries(dictionary)) {
-          // The default pronunciation is the entry without a variant suffix.
           if (!/^[a-z']+$/.test(word)) continue;
           const key = word.slice(0, 3);
           let encoded = "";

@@ -1,8 +1,6 @@
 import { planRests, restAt, restProgress, type Rest } from "./rests";
 import type { Line } from "./timing";
 
-// Each third has an integral number of breaths. The dots settle in order,
-// always at the same position on a replay, a seek or a remote pause.
 export function breath(fraction: number, duration: number, i: number) {
   const part = Math.max(0, Math.min(1, fraction * 3 - i));
   const completion = part * part * (3 - 2 * part);
@@ -16,8 +14,6 @@ export function breath(fraction: number, duration: number, i: number) {
   };
 }
 
-// Keep every existing lyric index valid for seeking, readings and live retiming.
-// A cue either occupies a real LRC pause or sits just above the next verse.
 export function interludes(lines: HTMLElement) {
   const cues = new Map<Rest, HTMLElement>();
   let intervals: Rest[] = [];

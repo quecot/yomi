@@ -8,61 +8,76 @@ import { sequence, type EffectMode, type IllustratedCue } from "./sequence";
 
 type Anchor = NonNullable<ReturnType<typeof anchor>>;
 
-// The drawings that can change sides use their ruby pose to move below
-// the word. The rest are anchored to one side (e.g. the cat rests on top).
-const above = new Set((
-  "city autumn sunrise lightning fire rain cat dog bird butterfly firefly " +
-  "wind cloud rainbow night comet planet light rocket crown hat glasses"
-).split(" "));
-const either = new Set((
-  "star moon love fireworks festival lantern bell mask umbrella gift balloon " +
-  "clock dream memory letter secret goodbye promise wish mountain forest island " +
-  "summer winter beach sky home eyes fist bread lemon chocolate ramen origami " +
-  "fan bamboo diamond key camera dragon castle ghost mermaid treasure"
-).split(" "));
+const above = new Set(
+  (
+    "city autumn sunrise lightning fire rain cat dog bird butterfly firefly " +
+    "wind cloud rainbow night comet planet light rocket crown hat glasses"
+  ).split(" "),
+);
+const either = new Set(
+  (
+    "star moon love fireworks festival lantern bell mask umbrella gift balloon " +
+    "clock dream memory letter secret goodbye promise wish mountain forest island " +
+    "summer winter beach sky home eyes fist bread lemon chocolate ramen origami " +
+    "fan bamboo diamond key camera dragon castle ghost mermaid treasure"
+  ).split(" "),
+);
 
 function placement(id: string, target: Anchor, miniature: boolean) {
   if (miniature) {
     const below = target.above !== target.below ? target.above : target.ruby;
     const crowded = below ? target.below : target.above;
-    const scale = crowded ? (target.ruby ? .52 : .63) : 1;
-    // Keep clear of the reading even when the only free side is above.
-    const gap = crowded ? .83 : 1.08;
-    return { ruby: target.ruby, scale, dy: below ? gap : -gap - (target.ruby ? .47 : 0) };
+    const scale = crowded ? (target.ruby ? 0.52 : 0.63) : 1;
+    const gap = crowded ? 0.83 : 1.08;
+    return {
+      ruby: target.ruby,
+      scale,
+      dy: below ? gap : -gap - (target.ruby ? 0.47 : 0),
+    };
   }
   const flip = either.has(id);
-  const ruby = flip && target.above !== target.below ? target.above : target.ruby;
+  const ruby =
+    flip && target.above !== target.below ? target.above : target.ruby;
   const top = above.has(id) || (flip && !ruby);
   if (id === "dance" || id === "flight" || id === "snow")
-    return { ruby, scale: target.above || target.below ? .8 : 1, dy: 0 };
+    return { ruby, scale: target.above || target.below ? 0.8 : 1, dy: 0 };
   const crowded = top ? target.above : target.below;
   if (!crowded)
-    return { ruby, scale: 1, dy: top && !ruby && target.ruby ? -.48 : 0 };
-  // Use the leading between wrapped lines, without changing any line height.
+    return { ruby, scale: 1, dy: top && !ruby && target.ruby ? -0.48 : 0 };
   return {
     ruby,
-    scale: target.ruby ? .55 : .68,
-    dy: top ? (target.ruby ? -.48 : -.12) : .10,
+    scale: target.ruby ? 0.55 : 0.68,
+    dy: top ? (target.ruby ? -0.48 : -0.12) : 0.1,
   };
 }
 
-// One small, non-interactive canvas in the scroll content. Its position is
-// measured only on entry/relayout and then follows native smooth scrolling.
-export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all") {
+export function createWordEffects(
+  scroller: HTMLElement,
+  mode: EffectMode = "all",
+) {
   const canvas = scroller.ownerDocument.createElement("canvas");
   canvas.className = "word-art";
   canvas.setAttribute("aria-hidden", "true");
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
   const seed = Math.floor(Math.random() * 1_000_000);
-  let song: readonly Line[] | undefined, pass = 0;
+  let song: readonly Line[] | undefined,
+    pass = 0;
   let plan: ReturnType<typeof sequence> | undefined;
   let plannedClock: WordClock | undefined;
-  let verse: Element | undefined, cues: IllustratedCue[] = [], cue: IllustratedCue | undefined;
+  let verse: Element | undefined,
+    cues: IllustratedCue[] = [],
+    cue: IllustratedCue | undefined;
   let miniature: Scene | undefined;
   let target: Anchor | undefined;
-  let previous = -1, still = false, ruby = false, scale = 1;
-  let cx = 0, cy = 0, width = 0, height = 0;
+  let previous = -1,
+    still = false,
+    ruby = false,
+    scale = 1;
+  let cx = 0,
+    cy = 0,
+    width = 0,
+    height = 0;
   const room = { left: 0, right: 0 };
 
   function clear() {
@@ -98,17 +113,23 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
     scale = pose.scale;
     width = Math.ceil(Math.min(scroller.clientWidth, target.width + em * 5));
     height = Math.ceil(em * 4.8);
-    const left = Math.max(0, Math.min(scroller.clientWidth - width, x - width / 2));
+    const left = Math.max(
+      0,
+      Math.min(scroller.clientWidth - width, x - width / 2),
+    );
     const top = Math.max(0, y - height / 2);
     cx = x - left;
     if (miniature) {
-      const margin = Math.min(width * .5, 1.17 * em * scale);
+      const margin = Math.min(width * 0.5, 1.17 * em * scale);
       cx = Math.max(margin, Math.min(width - margin, cx));
     }
     room.left = Math.max(0, cx - target.width / 2) / scale;
     room.right = Math.max(0, width - cx - target.width / 2) / scale;
     cy = y - top + em * pose.dy;
-    const density = Math.min(3, scroller.ownerDocument.defaultView?.devicePixelRatio || 1);
+    const density = Math.min(
+      3,
+      scroller.ownerDocument.defaultView?.devicePixelRatio || 1,
+    );
     canvas.width = Math.round(width * density);
     canvas.height = Math.round(height * density);
     canvas.style.width = width + "px";
@@ -119,8 +140,6 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
     scroller.append(canvas);
   }
 
-  // Advance from the same clock as the active lyric. No extra timer, no
-  // queue of missed effects after a tab switch or a backwards seek.
   function update(
     row: Element | undefined,
     rows: readonly Line[],
@@ -133,7 +152,10 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
     clock?: WordClock,
   ) {
     if (!row || !rows[index]) {
-      if (verse) { clear(); verse = undefined; }
+      if (verse) {
+        clear();
+        verse = undefined;
+      }
       return;
     }
     if (song !== rows || pass !== play || plannedClock !== clock) {
@@ -148,18 +170,19 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
       verse = row;
       cues = plan!(index);
     }
-    const next = cues.find(c => c.start <= ms && ms < c.until);
+    const next = cues.find((c) => c.start <= ms && ms < c.until);
     if (next !== cue) {
       clear();
       if (next) attach(row, rows[index], next);
     }
     if (!target || !next) return;
-    const t = reduced ? .48 : (ms - next.start) / (next.until - next.start);
+    const t = reduced ? 0.48 : (ms - next.start) / (next.until - next.start);
     if (t === previous && reduced === still) return;
     previous = t;
     still = reduced;
     const { effect } = next;
-    const ink: Ink = {}, glyphs: Ink[] = [];
+    const ink: Ink = {},
+      glyphs: Ink[] = [];
     ctx!.clearRect(0, 0, width, height);
     if (t > 0) {
       ctx!.save();
@@ -168,10 +191,21 @@ export function createWordEffects(scroller: HTMLElement, mode: EffectMode = "all
         ctx!.scale(scale, scale);
         ctx!.beginPath();
         const frame: Parameters<Effect["draw"]>[0] = {
-          ctx: ctx!, t, em: target.em, w: target.width / scale, h: target.em * 1.2,
-          ruby, room, accent: effect.color, count: target.count,
-          ink(style) { Object.assign(ink, style); },
-          glyph(i, style) { glyphs[i] = { ...glyphs[i], ...style }; },
+          ctx: ctx!,
+          t,
+          em: target.em,
+          w: target.width / scale,
+          h: target.em * 1.2,
+          ruby,
+          room,
+          accent: effect.color,
+          count: target.count,
+          ink(style) {
+            Object.assign(ink, style);
+          },
+          glyph(i, style) {
+            glyphs[i] = { ...glyphs[i], ...style };
+          },
         };
         if (miniature) drawScene(miniature, frame);
         else effect.draw?.(frame);

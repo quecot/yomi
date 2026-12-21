@@ -14,7 +14,6 @@ import {
   type Random,
 } from "./ink";
 
-// Generous shapes with a single cut of shade, drawn from back to front.
 function skyAndClouds(
   c: Pen,
   w: number,
@@ -73,7 +72,6 @@ function skyAndClouds(
     }
   }
   c.restore();
-  // One scalloped silhouette per cloud.
   c.save();
   c.globalAlpha = 0.34 + 0.66 * sky.light;
   function cloud(x: number, y: number, s: number) {
@@ -91,7 +89,6 @@ function skyAndClouds(
     c.fillStyle = mix(p.rim, p.cloud, 0.08);
     c.fill();
     c.clip();
-    // A scalloped underside and a pocket of light on the sunward side.
     c.translate(sky.direction * 9, 0);
     c.beginPath();
     c.moveTo(-79, 1);
@@ -152,7 +149,6 @@ function fuji(c: Pen, x: number, y: number, size: number, sky: Daylight) {
   c.lineTo(-178, -1);
   c.fillStyle = p.town + "25";
   c.fill();
-  // The shadow swings around the mountain as the light crosses the sky.
   c.scale(direction < 0 ? -1 : 1, 1);
   c.beginPath();
   c.moveTo(-10, 0);
@@ -197,7 +193,6 @@ function shore(
   c.lineTo(-3, 1);
   c.fillStyle = ramp(c, -67, 0, mix(hill, p.haze, 0.22), hill);
   c.fill();
-  // Rounded tree canopies. The houses share a quiet, unbroken waterline.
   for (let x = -4; x < width + 15; x += 13 + random() * 14) {
     const r = 15 + random() * 10;
     const y = -Math.abs(x / width - 0.52) * 42 - 5 * random();
@@ -221,7 +216,7 @@ function shore(
   const wall = mix(p.town, "#ffe8b8", light * 0.92);
   const roof = mix(p.shore, "#ad4d4c", light * 0.69);
   const window = mix("#ffda78", p.town, light);
-  for (let x = -5; x < width; ) {
+  for (let x = -5; x < width;) {
     const ww = 17 + random() * 11,
       top = -14 - random() * 10;
     const tone = mix(p.town, wall, 0.6 + random() * 0.4);
@@ -253,8 +248,6 @@ function shore(
   box(c, -1, -3, width + 2, 5, 2, p.shore);
   c.restore();
 }
-// Paint the opposite bank into the static panorama once. Wide slices
-// break the inverted shapes up without making a second copy every frame.
 function reflections(
   c: Pen,
   w: number,
@@ -280,7 +273,7 @@ function reflections(
     depth,
   );
   c.save();
-  for (let y = 0; y < depth; ) {
+  for (let y = 0; y < depth;) {
     const k = y / depth;
     const height = Math.min(depth - y, (2.6 + random() * 4.8) * size);
     const dx = (random() - 0.5) * size * (4 + 21 * k);
@@ -302,7 +295,6 @@ function reflections(
   sheet.width = sheet.height = 1;
 }
 
-// A low, overlapping pair of crests. Points at the edges, light in the middle.
 function ripple(
   c: Pen,
   x: number,

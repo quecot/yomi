@@ -1,17 +1,38 @@
-// At lyric size the presenter's face is about 14 CSS pixels tall. Retain
-// Fran's swept quiff, open frames, cheek marks and blue pocket sweatshirt.
 type Pen = CanvasRenderingContext2D;
 export type Expression =
-  | "smile" | "wink" | "sing" | "surprise" | "sad"
-  | "sleep" | "think" | "laugh" | "angry" | "love";
+  | "smile"
+  | "wink"
+  | "sing"
+  | "surprise"
+  | "sad"
+  | "sleep"
+  | "think"
+  | "laugh"
+  | "angry"
+  | "love";
 
 export function presenter(
-  c: Pen, t: number, x: number, y: number, size = 1, tilt = 0, mood: Expression = "smile",
+  c: Pen,
+  t: number,
+  x: number,
+  y: number,
+  size = 1,
+  tilt = 0,
+  mood: Expression = "smile",
 ) {
-  const outline = "#2c2130", skin = "#f8bf94", ink = "#1c1c21";
+  const outline = "#2c2130",
+    skin = "#f8bf94",
+    ink = "#1c1c21";
   const { sin, cos, PI, max } = Math;
   const beat = sin(t * PI);
-  function ellipse(x: number, y: number, w: number, h: number, fill: string, a = 0) {
+  function ellipse(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fill: string,
+    a = 0,
+  ) {
     c.beginPath();
     c.ellipse(x, y, w, h, a, 0, PI * 2);
     c.fillStyle = fill;
@@ -51,13 +72,18 @@ export function presenter(
   ellipse(0, 10.8, 6.7, 3.8, "#354262");
   ellipse(0, 10, 5.1, 3.4, "#e09973");
 
-  const nod = mood === "sleep" ? 1.3 : mood === "laugh" ? sin(t * 32) * .8 : .45 * sin(t * 12);
+  const nod =
+    mood === "sleep"
+      ? 1.3
+      : mood === "laugh"
+        ? sin(t * 32) * 0.8
+        : 0.45 * sin(t * 12);
   c.translate(0, -3.6 + nod);
-  c.rotate((mood === "think" ? -.17 : .06) + .045 * sin(t * PI * 3));
+  c.rotate((mood === "think" ? -0.17 : 0.06) + 0.045 * sin(t * PI * 3));
   for (const s of [-1, 1]) {
-    ellipse(s * 13.5, 1.8, 4, 5.4, outline, s * .23);
-    ellipse(s * 13.4, 1.8, 2.9, 4.4, skin, s * .23);
-    ellipse(s * 14.4, 2, 1.3, 2.2, "#d7906c", s * .23);
+    ellipse(s * 13.5, 1.8, 4, 5.4, outline, s * 0.23);
+    ellipse(s * 13.4, 1.8, 2.9, 4.4, skin, s * 0.23);
+    ellipse(s * 14.4, 2, 1.3, 2.2, "#d7906c", s * 0.23);
   }
   c.beginPath();
   c.moveTo(-14, -4);
@@ -88,35 +114,50 @@ export function presenter(
   const happy = mood === "laugh" || mood === "love";
   const sleepy = mood === "sleep";
   const sad = mood === "sad";
-  const blink = max(0, 1 - Math.abs(t - .675) * 19);
+  const blink = max(0, 1 - Math.abs(t - 0.675) * 19);
   for (const s of [-1, 1]) {
-    ellipse(s * 9, 4.1, 2.6, 1.35, happy ? "#fa8276" : "#eb987e", s * -.13);
+    ellipse(s * 9, 4.1, 2.6, 1.35, happy ? "#fa8276" : "#eb987e", s * -0.13);
     c.save();
     c.scale(s, 1);
     c.beginPath();
-    const brow = sad ? -2 : mood === "angry" ? 2.2 : mood === "surprise" ? -1 : 0;
+    const brow = sad
+      ? -2
+      : mood === "angry"
+        ? 2.2
+        : mood === "surprise"
+          ? -1
+          : 0;
     c.moveTo(3.4, -5.75 + brow);
-    c.quadraticCurveTo(6, -7.15, 8.6, -5.95 - brow * .45);
+    c.quadraticCurveTo(6, -7.15, 8.6, -5.95 - brow * 0.45);
     stroke("#49332b", 1.4);
     if (mood === "love") {
       c.beginPath();
       c.moveTo(6, 3.4);
-      c.bezierCurveTo(-.8, -1.6, 4.6, -3.8, 6, -1.1);
+      c.bezierCurveTo(-0.8, -1.6, 4.6, -3.8, 6, -1.1);
       c.bezierCurveTo(7.6, -3.8, 12.8, -1.6, 6, 3.4);
       color("#d92b62");
-    } else if (sleepy || happy || (mood === "wink" && s === 1 && t > .2 && t < .82)) {
+    } else if (
+      sleepy ||
+      happy ||
+      (mood === "wink" && s === 1 && t > 0.2 && t < 0.82)
+    ) {
       c.beginPath();
-      c.moveTo(3.7, .9);
-      c.quadraticCurveTo(6, sleepy ? 3.6 : -2.5, 8.3, .9);
+      c.moveTo(3.7, 0.9);
+      c.quadraticCurveTo(6, sleepy ? 3.6 : -2.5, 8.3, 0.9);
       stroke(ink, 1.85);
     } else {
-      ellipse(6 + s * (mood === "think" ? 1.35 : .5 * cos(t * 7)),
-        mood === "think" ? -.35 : .45, 1.47, max(.48, 2.48 * (1 - blink)), ink);
-      if (mood === "surprise") ellipse(6.15, -.3, .56, .7, "#fff");
+      ellipse(
+        6 + s * (mood === "think" ? 1.35 : 0.5 * cos(t * 7)),
+        mood === "think" ? -0.35 : 0.45,
+        1.47,
+        max(0.48, 2.48 * (1 - blink)),
+        ink,
+      );
+      if (mood === "surprise") ellipse(6.15, -0.3, 0.56, 0.7, "#fff");
     }
     c.beginPath();
-    c.moveTo(.9, 2.7);
-    c.quadraticCurveTo(.3, -3.4, 2.2, -3.4);
+    c.moveTo(0.9, 2.7);
+    c.quadraticCurveTo(0.3, -3.4, 2.2, -3.4);
     c.quadraticCurveTo(7.2, -4.25, 12.6, -3.1);
     c.lineTo(11.8, 2.3);
     stroke(ink, 1.75);
@@ -130,24 +171,34 @@ export function presenter(
     const wide = mood === "laugh";
     const open = mood === "sing" ? 2.2 + sin(t * 36) : 1.55 + beat;
     ellipse(0, 6.9, wide ? 4.25 : 2.15, open, "#652e32");
-    ellipse(0, 7 + open * .56, wide ? 2.6 : 1.25, open * .4, "#ff8587");
+    ellipse(0, 7 + open * 0.56, wide ? 2.6 : 1.25, open * 0.4, "#ff8587");
   } else {
     c.beginPath();
     const frown = sad || mood === "angry";
     c.moveTo(-2.65, 6.8);
-    c.quadraticCurveTo(0, frown ? 3.9 : sleepy || mood === "think" ? 7.2 : 10.1, 2.65, 6.7);
+    c.quadraticCurveTo(
+      0,
+      frown ? 3.9 : sleepy || mood === "think" ? 7.2 : 10.1,
+      2.65,
+      6.7,
+    );
     stroke("#773e32", 1.45);
   }
   c.restore();
 }
 
-// Tiny Liquid Glass surfaces for a bubble, display or mug. Two opposed rims,
-// a coloured tint and one moving reflection. No screen capture or per-frame blur.
 export function glassPanel(
-  c: Pen, t: number, x: number, y: number, width: number, height: number,
-  radius = 7, tint = "#5499cf",
+  c: Pen,
+  t: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius = 7,
+  tint = "#5499cf",
 ) {
-  const w = width / 2, h = height / 2;
+  const w = width / 2,
+    h = height / 2;
   const r = Math.max(0, Math.min(w, h, radius));
   c.save();
   c.translate(x, y);
@@ -155,35 +206,35 @@ export function glassPanel(
   c.roundRect(-w, -h, width, height, r);
   const alpha = c.globalAlpha;
   c.fillStyle = "#133641";
-  c.globalAlpha = alpha * .66;
+  c.globalAlpha = alpha * 0.66;
   c.fill();
   c.fillStyle = tint;
-  c.globalAlpha = alpha * .54;
+  c.globalAlpha = alpha * 0.54;
   c.fill();
   c.globalAlpha = alpha;
   const rim = c.createLinearGradient(-w, -h, w, h);
   rim.addColorStop(0, "#ffffff");
-  rim.addColorStop(.27, "#c5eeff96");
-  rim.addColorStop(.54, "#7497c459");
-  rim.addColorStop(.86, "#cdffffc9");
+  rim.addColorStop(0.27, "#c5eeff96");
+  rim.addColorStop(0.54, "#7497c459");
+  rim.addColorStop(0.86, "#cdffffc9");
   rim.addColorStop(1, "#ffffff");
   c.strokeStyle = rim;
-  c.lineWidth = Math.min(2, h * .5);
+  c.lineWidth = Math.min(2, h * 0.5);
   c.stroke();
   c.clip();
   const depth = c.createLinearGradient(0, -h, 0, h);
   depth.addColorStop(0, "#ffffff78");
-  depth.addColorStop(.32, "#ffffff08");
-  depth.addColorStop(.76, "#0916442b");
+  depth.addColorStop(0.32, "#ffffff08");
+  depth.addColorStop(0.76, "#0916442b");
   depth.addColorStop(1, "#b3edff58");
   c.fillStyle = depth;
   c.fillRect(-w, -h, width, height);
   const sx = w * (3.5 * t - 1.9);
   c.beginPath();
   c.moveTo(sx, -h);
-  c.lineTo(sx + w * .4, -h);
-  c.lineTo(sx - w * .12, h);
-  c.lineTo(sx - w * .52, h);
+  c.lineTo(sx + w * 0.4, -h);
+  c.lineTo(sx - w * 0.12, h);
+  c.lineTo(sx - w * 0.52, h);
   c.fillStyle = "#ffffff2b";
   c.fill();
   c.restore();

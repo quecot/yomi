@@ -1,18 +1,24 @@
 import type * as React from "react";
 
-// The miniplayer and the main lyrics page share Spotify's module runtime.
-// Keep version-specific module IDs, exports, and selectors in this adapter.
-const MINI_MODULES = ["79395", "70280"]; // Spotify 1.3.3 and 1.3.9
+const MINI_MODULES = ["79395", "70280"];
 export const MINI_ROOT = "[data-furigana-mini-lyrics]";
 type Module = { exports: Record<string, unknown> };
-export type Factory = (module: Module, exports: Module["exports"], require: Runtime) => void;
+export type Factory = (
+  module: Module,
+  exports: Module["exports"],
+  require: Runtime,
+) => void;
 export interface Runtime {
   (id: string | number): any;
   m: Record<string, Factory>;
 }
-export type Chunk = [unknown[], Record<string, Factory>, ((require: Runtime) => unknown)?];
+export type Chunk = [
+  unknown[],
+  Record<string, Factory>,
+  ((require: Runtime) => unknown)?,
+];
 export type Chunks = { push(...chunks: Chunk[]): unknown };
-export interface PipWindow extends Window {
+export interface PipWindow extends Omit<Window, "documentPictureInPicture"> {
   documentPictureInPicture?: { window: Window | null };
   rspackChunk?: Chunks;
 }
@@ -21,52 +27,89 @@ function modernLyricsRuntime(require: Runtime): boolean {
   return !!require.m?.[43913]?.toString().includes("--lyrics-color-active");
 }
 
-export function mainWindowFocusHook(require: Runtime, mainWindow: Window): () => () => void {
-  // Use the same desktop window service as Spotify's clickable miniplayer artwork.
-  // window.focus is the fallback for versions without that private service.
+export function mainWindowFocusHook(
+  require: Runtime,
+  mainWindow: Pick<Window, "focus">,
+): () => () => void {
   try {
     const modern = modernLyricsRuntime(require);
-    const useService = require(modern ? 14856 : 87183).N as (token: unknown) => { canFocusMainWindow(): boolean; focusMainWindow(): void };
+    const useService = require(modern ? 14856 : 87183).N as (
+      token: unknown,
+    ) => { canFocusMainWindow(): boolean; focusMainWindow(): void };
     const token = require(modern ? 3074 : 4046).n;
-    if (typeof useService === "function" && token) return () => {
-      const service = useService(token);
+    if (typeof useService === "function" && token)
       return () => {
-        if (service.canFocusMainWindow()) service.focusMainWindow();
-        else mainWindow.focus();
+        const service = useService(token);
+        return () => {
+          if (service.canFocusMainWindow()) service.focusMainWindow();
+          else mainWindow.focus();
+        };
       };
-    };
-  } catch { /* Native service unavailable in this Spotify version. */ }
+  } catch {}
   return () => () => mainWindow.focus();
 }
 
 export function nativeLyricsModules(require: Runtime) {
   const modern = modernLyricsRuntime(require);
   const React = require(62515) as typeof import("react");
-  const Lyrics = require(modern ? 43913 : 23048).A as React.ComponentType<{ format: string; item: unknown }>;
-  const usePlayer = require(modern ? 80715 : 53703).o as <T>(select: (state: any) => T, equal?: (a: T, b: T) => boolean) => T;
-  const ScrollContext = require(modern ? 71949 : 15825).bi as React.Context<unknown>;
-  if (!React?.createElement || !Lyrics || !usePlayer || !ScrollContext?.Provider) {
-    throw new Error("Spotify's native lyrics components are not available in this version.");
+  const Lyrics = require(modern ? 43913 : 23048).A as React.ComponentType<{
+    format: string;
+    item: unknown;
+  }>;
+  const usePlayer = require(modern ? 80715 : 53703).o as <T>(
+    select: (state: any) => T,
+    equal?: (a: T, b: T) => boolean,
+  ) => T;
+  const ScrollContext = require(modern ? 71949 : 15825)
+    .bi as React.Context<unknown>;
+  if (
+    !React?.createElement ||
+    !Lyrics ||
+    !usePlayer ||
+    !ScrollContext?.Provider
+  ) {
+    throw new Error(
+      "Spotify's native lyrics components are not available in this version.",
+    );
   }
   return { React, Lyrics, usePlayer, ScrollContext };
 }
 
-/** Wrap only the native miniplayer, before its lazy module is first rendered. */
 export function hookMiniplayer(
   chunks: Chunks,
-  wrap: (original: React.ComponentType<any>, require: Runtime) => React.ComponentType<any>,
+  wrap: (
+    original: React.ComponentType<any>,
+    require: Runtime,
+  ) => React.ComponentType<any>,
   onError: (error: unknown) => void,
 ): () => void {
   let require: Runtime | undefined;
-  chunks.push([[Symbol("spotify-furigana-runtime")], {}, runtime => { require = runtime; }]);
+  chunks.push([
+    [Symbol("spotify-furigana-runtime")],
+    {},
+    (runtime) => {
+      require = runtime;
+    },
+  ]);
   if (!require?.m) throw new Error("Spotify's module runtime is unavailable.");
   const runtime = require;
   let stopped = false;
   const originals = new Map<Factory, Factory>();
-  const patched = new Map<{ type: React.ComponentType<any> }, React.ComponentType<any>>();
+  const patched = new Map<
+    { type: React.ComponentType<any> },
+    React.ComponentType<any>
+  >();
   const patch = (exports: Module["exports"], req: Runtime) => {
-    const memo = exports.PiPMiniPlayer as { type: React.ComponentType<any> } | undefined;
-    if (stopped || !memo || typeof memo.type !== "function" || patched.has(memo)) return;
+    const memo = exports.PiPMiniPlayer as
+      | { type: React.ComponentType<any> }
+      | undefined;
+    if (
+      stopped ||
+      !memo ||
+      typeof memo.type !== "function" ||
+      patched.has(memo)
+    )
+      return;
     const original = memo.type;
     memo.type = wrap(original, req);
     patched.set(memo, original);
@@ -74,19 +117,30 @@ export function hookMiniplayer(
   const intercept = (modules: Record<string, Factory>, id: string) => {
     const original = modules[id];
     if (!original || originals.has(original)) return;
-    // Refuse an unrelated module if Spotify changes its module IDs.
     if (!original.toString().includes("PiPMiniPlayer")) return;
-    const replacement: Factory = function(this: unknown, module, exports, req) {
+    const replacement: Factory = function (
+      this: unknown,
+      module,
+      exports,
+      req,
+    ) {
       original.call(this, module, exports, req);
-      try { patch(module.exports, req); } catch (error) { onError(error); }
+      try {
+        patch(module.exports, req);
+      } catch (error) {
+        onError(error);
+      }
     };
     originals.set(replacement, original);
     modules[id] = replacement;
   };
-  MINI_MODULES.forEach(id => intercept(runtime.m, id));
+  MINI_MODULES.forEach((id) => intercept(runtime.m, id));
   const previousPush = chunks.push;
-  const push = function(this: Chunks, ...items: Chunk[]) {
-    if (!stopped) items.forEach(item => MINI_MODULES.forEach(id => intercept(item[1], id)));
+  const push = function (this: Chunks, ...items: Chunk[]) {
+    if (!stopped)
+      items.forEach((item) =>
+        MINI_MODULES.forEach((id) => intercept(item[1], id)),
+      );
     return previousPush.apply(this, items);
   };
   chunks.push = push;
@@ -101,28 +155,42 @@ export function hookMiniplayer(
   };
 }
 
-// Copy Spotify's own lyrics CSS from the already loaded stylesheets. No fetch and
-// no second lyrics renderer. Scope the rules so the miniplayer keeps its styling.
-const LYRIC_CLASSES = /\.(?:bqldaBkacR41KxR2Z0jY|rzOQhNuCNTsDR8rE8ss1|_3s1DGSMxRHUVPuxgkoss|NAOY0Orzgl4rd4__VtAw|l2GQ00sPnkqe8YLHcfzL|l6Vzbf2Fn9_6nlu6K830|upDNlpL8xEkxmKWWw9IF|doZzvPCIN1NZLKKqdAgi|iQI5RLqUMlsL6Ip_spK5|_i2l4_1lRMAWBsrpi3Fo|j49x2AyNlmQCexa2qffV|XhzPTXzRwqe1ESzyPlSB|nqmjceMqTFCSMXlnquLP|bDlqrHmbHstExWu6T7Ms|Z4p1w3oyQ4DywWkVqqQX|MrgBUVp7VCOKYrn3RSUT|NorlujUt23yDzw2PPbPW|Q0exl7uW2qqjlP87L3V7|pdVvG8P5IGnhLGGnwz7X|PFXNzc1L11EOn5ahqmPw)\b/;
-const LYRIC_CLASSES_139 = /\.(?:bm5I7yGVN8NXt6vH9eiC|MFEBmMwUCW5Qmg8VwGim|tUO1WBVA3vpkKoCsTCU_|F7dK_hSTIn8Dlw3NT4dD|t3jTARRdoLQZ0LowMbxg|ULuul4Syvtoi_fq4QdBs|OO5v3OMa2PK4lGko0ak6|oynDTc2WWuxgQr7bKZ9x|bcHULqwNXkqRAB5k2IjN|aRgHH3jy_GwGaSqqfqWw|D8oRLHjMGCOtt5A4kpTU|dn4wDBmqFlvyQOgaYsbK|OaXGHrbiWJI_moHj0__w|L2ypHCdLCyn18Dr7JDKJ|VsVD4We_Pvimo6lXWlSA|o54__mMFt_HC9bA5KeLQ|JNj7ttiur6OBP5D0GA0p|zEfB3aM3Dfg0yX3k2_Og|T7nBnzAR8Blizb7NfI1W|H7Ai2pM9IHurXobnSDQY)\b/;
+const LYRIC_CLASSES =
+  /\.(?:bqldaBkacR41KxR2Z0jY|rzOQhNuCNTsDR8rE8ss1|_3s1DGSMxRHUVPuxgkoss|NAOY0Orzgl4rd4__VtAw|l2GQ00sPnkqe8YLHcfzL|l6Vzbf2Fn9_6nlu6K830|upDNlpL8xEkxmKWWw9IF|doZzvPCIN1NZLKKqdAgi|iQI5RLqUMlsL6Ip_spK5|_i2l4_1lRMAWBsrpi3Fo|j49x2AyNlmQCexa2qffV|XhzPTXzRwqe1ESzyPlSB|nqmjceMqTFCSMXlnquLP|bDlqrHmbHstExWu6T7Ms|Z4p1w3oyQ4DywWkVqqQX|MrgBUVp7VCOKYrn3RSUT|NorlujUt23yDzw2PPbPW|Q0exl7uW2qqjlP87L3V7|pdVvG8P5IGnhLGGnwz7X|PFXNzc1L11EOn5ahqmPw)\b/;
+const LYRIC_CLASSES_139 =
+  /\.(?:bm5I7yGVN8NXt6vH9eiC|MFEBmMwUCW5Qmg8VwGim|tUO1WBVA3vpkKoCsTCU_|F7dK_hSTIn8Dlw3NT4dD|t3jTARRdoLQZ0LowMbxg|ULuul4Syvtoi_fq4QdBs|OO5v3OMa2PK4lGko0ak6|oynDTc2WWuxgQr7bKZ9x|bcHULqwNXkqRAB5k2IjN|aRgHH3jy_GwGaSqqfqWw|D8oRLHjMGCOtt5A4kpTU|dn4wDBmqFlvyQOgaYsbK|OaXGHrbiWJI_moHj0__w|L2ypHCdLCyn18Dr7JDKJ|VsVD4We_Pvimo6lXWlSA|o54__mMFt_HC9bA5KeLQ|JNj7ttiur6OBP5D0GA0p|zEfB3aM3Dfg0yX3k2_Og|T7nBnzAR8Blizb7NfI1W|H7Ai2pM9IHurXobnSDQY)\b/;
 const MINI_SETTINGS = ":is(.rzlfiIUtqnkMOlKG4j5N, .JTWpd5xL7UEdepspzdaC)";
 
 export function nativeLyricsCss(document: Document): string {
-  const collect = (rules: CSSRuleList): string => [...rules].map(rule => {
-    if ("selectorText" in rule) {
-      const { selectorText } = rule as CSSStyleRule;
-      return LYRIC_CLASSES.test(selectorText) || LYRIC_CLASSES_139.test(selectorText) ? rule.cssText : "";
-    }
-    const group = rule as CSSGroupingRule;
-    if ("cssRules" in group) {
-      const children = collect(group.cssRules);
-      return children ? `${rule.cssText.slice(0, rule.cssText.indexOf("{"))}{${children}}` : "";
-    }
-    return "";
-  }).join("\n");
-  const css = [...document.styleSheets].map(sheet => {
-    try { return collect(sheet.cssRules); } catch { return ""; }
-  }).join("\n");
+  const collect = (rules: CSSRuleList): string =>
+    [...rules]
+      .map((rule) => {
+        if ("selectorText" in rule) {
+          const { selectorText } = rule as CSSStyleRule;
+          return LYRIC_CLASSES.test(selectorText) ||
+            LYRIC_CLASSES_139.test(selectorText)
+            ? rule.cssText
+            : "";
+        }
+        const group = rule as CSSGroupingRule;
+        if ("cssRules" in group) {
+          const children = collect(group.cssRules);
+          return children
+            ? `${rule.cssText.slice(0, rule.cssText.indexOf("{"))}{${children}}`
+            : "";
+        }
+        return "";
+      })
+      .join("\n");
+  const css = [...document.styleSheets]
+    .map((sheet) => {
+      try {
+        return collect(sheet.cssRules);
+      } catch {
+        return "";
+      }
+    })
+    .join("\n");
   return `@scope (${MINI_ROOT}) {${css}}`;
 }
 

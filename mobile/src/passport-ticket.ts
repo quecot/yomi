@@ -30,7 +30,6 @@ type Motif = keyof typeof inks;
 const two = (n: number) => String(n).padStart(2, "0");
 
 export function ticketDetails(e: Encounter) {
-  // The two passengers on the same train share a station and local date.
   let seed = 5381;
   for (const ch of e.track + "/" + e.at)
     seed = (Math.imul(seed, 33) ^ ch.charCodeAt(0)) >>> 0;
@@ -57,7 +56,6 @@ export function ticketDetails(e: Encounter) {
   };
 }
 
-// One static sheet of fine paper grain, shared by all the tickets.
 export function paperGrain(c: Pen) {
   const { width, height } = c.canvas;
   const pixels = c.createImageData(width, height);
@@ -161,7 +159,6 @@ export function stampTicket(c: Pen, t: ReturnType<typeof ticketDetails>) {
   c.font = 'bold 21px "Hiragino Sans", sans-serif';
   c.textAlign = "center";
   c.fillText(t.station + "駅", 0, 36, 72);
-  // Sparse flecks of dry ink. Keep the station name legible at phone size.
   c.globalCompositeOperation = "destination-out";
   const random = randomFrom(
     t.station.charCodeAt(0) + Math.round(t.angle * 100),

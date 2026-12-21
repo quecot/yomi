@@ -34,7 +34,6 @@ export type Snapshot = {
   seasonOverride?: Season | null;
 };
 
-// A control supersedes an outstanding sample. Never replay a command on reconnect.
 export function playbackChannel<State>(
   receive: (event: PlaybackEvent<State>) => void,
   onOpen?: (reconnected: boolean) => void,
@@ -57,7 +56,9 @@ export function playbackChannel<State>(
     if (socket || Date.now() < reconnectAt || typeof WebSocket === "undefined")
       return;
     try {
-      const ws = new WebSocket("wss://" + location.host + profilePath("/api/live"));
+      const ws = new WebSocket(
+        "wss://" + location.host + profilePath("/api/live"),
+      );
       socket = ws;
       ws.onopen = () => {
         if (socket !== ws) return;
@@ -121,13 +122,11 @@ export function playbackChannel<State>(
     const sent = send({ id, ...cmd });
     if (!sent) return null;
     return sent.then((reply) => {
-      // An acknowledgment lost in transit does not mean Spotify missed the tap.
       if (!reply || !("status" in reply))
         throw new Error("Missing acknowledgment");
       return reply;
     });
   }
-  // A saved text can receive preferences and corrections without querying Spotify.
   function listen() {
     connect();
     return socket?.readyState === 1;

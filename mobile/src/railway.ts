@@ -1,5 +1,10 @@
 import { coats, liveries, type Carriage } from "./carriage";
-import { drawPassengers, finish, seatWindows, windowGlass } from "./passengers/render";
+import {
+  drawPassengers,
+  finish,
+  seatWindows,
+  windowGlass,
+} from "./passengers/render";
 import { costume } from "./passengers/calendar";
 import { reflection, returnStamp } from "./passenger-notice-art";
 import type { Discovery } from "./passengers/encounter";
@@ -22,8 +27,6 @@ const ink = "#231e3d",
   biscuit = "#fff1c3",
   brass = "#ffc25b";
 
-// The cap, ears and carriage are painted once. The two passengers ride
-// on a separate layer between the cached body and the glass reflections.
 export function conductor(c: Pen, car: Carriage) {
   const [fur, stripe] = coats[car.coat];
   const navy = liveries[car.paint][3];
@@ -41,7 +44,6 @@ export function conductor(c: Pen, car: Carriage) {
   c.lineWidth = 1.4;
   c.strokeStyle = ink;
   c.stroke();
-  // Tabby markings, whiskers and cheeks.
   for (const dir of [-1, 1]) {
     c.save();
     c.scale(dir, 1);
@@ -78,12 +80,10 @@ function body(c: Pen, sky: Daylight, car: Carriage) {
   box(c, 1, -73, 180, 62, 17, shade, ink, 4);
   box(c, 1, -72, 179, 56, 15, paint);
   box(c, 120, -72, 60, 58, 13, paint);
-  // A contrasting band wraps around the rounded cab.
   box(c, 1, -62, 180, 33, 6, band);
   box(c, 1, -32, 180, 5, 1, band);
   box(c, 0.5, -73, 180, 62, 17, "#ffffff00", ink, 2.8);
   box(c, 118.5, -68, 2.5, 53, 1, "#37233c66");
-  // A cool overhang and one patch of reflected sky on the curved nose.
   box(c, 3, -67, 175, 8, 4, "#28184045");
   taper(c, "#fff9c555", 174, -56, 180, -32, 172, -18, 3.5, 0.5);
   box(c, 4, -75.5, 174, 11.5, 5.75, ink, ink, 2);
@@ -109,7 +109,6 @@ function body(c: Pen, sky: Daylight, car: Carriage) {
   box(c, 13, -54, 15, 21, 4, glass);
   dot(c, 25, -27, 1.7, ink);
   for (const x of [37, 77]) box(c, x, -58, 35, 27, 8, glass, ink, 2.7);
-  // Single four-point crest on the enamel.
   sparkle(c, 74, -20, 5.75, biscuit);
   box(c, 127, -59, 47, 28.5, 9, glass, ink, 2.75);
   c.save();
@@ -128,7 +127,6 @@ function body(c: Pen, sky: Daylight, car: Carriage) {
   box(c, 0, -20, 5, 6, 1.8, "#ff697a", ink, 1.25);
   box(c, 1, -19, 3, 1.7, 0.8, "#ffd585");
   box(c, 6, -13, 24, 3, 1.5, ink);
-  // Cool shade on the enamel, keeping the lit interior outside the mask.
   const side = sky.direction;
   c.save();
   c.beginPath();
@@ -148,14 +146,11 @@ function body(c: Pen, sky: Daylight, car: Carriage) {
   c.globalAlpha = 0.12 + 0.15 * light;
   taper(c, sky.p.rim, 33, -23, 78, -25, 111, -22, 1.84, 0.52);
   c.restore();
-  // A single edge highlight, on the side facing the light.
   c.globalAlpha = Math.abs(side) * 0.7;
   box(c, side < 0 ? 3 : 175, -51, 3, 18, 1.5, sky.p.rim);
   c.globalAlpha = 1;
 }
 
-// Repeat masonry as a single moving strip. The lip, intrados and piers
-// share an origin so that they all travel at the same speed as the rails.
 function viaduct(ratio: number, sky: Daylight) {
   const { sheet, pen: c } = surface(146, 136, ratio);
   const stone = mix("#202345", "#545275", sky.light);
@@ -244,7 +239,6 @@ function rollingStock(
     0.66 * Math.sin(offset * 0.136) + 0.24 * Math.sin(offset * 0.52);
   c.lineCap = "round";
   c.lineJoin = "round";
-  // Directional shadow on the deck and tight contact under the bogies.
   c.save();
   c.beginPath();
   c.rect(-68, 0, carriageWidth + 136, 14);
@@ -263,9 +257,8 @@ function rollingStock(
   c.restore();
   oval(c, 89, 0.3, 88, 2.6, "#1211279e");
   for (const axle of [35, 141]) oval(c, axle, 0.42, 21, 2.23, "#07081cda");
-  // Leave room over a special passenger's window. Choose the fitting
-  // from boarding, so it never slides sideways when the seal appears.
-  const cabMount = finish(ticket.right, costume(ticket.right, active)) !== "regular";
+  const cabMount =
+    finish(ticket.right, costume(ticket.right, active)) !== "regular";
   c.save();
   if (cabMount) c.translate(43, 0);
   path(c, ink, [85, -75, 69, -87, 87, -97, 95, -97, 80, -87, 94, -75], 2.6);
@@ -301,8 +294,6 @@ function rollingStock(
   }
   c.drawImage(car, -8, -90, 198, 94);
   drawPassengers(c, ticket, active, t, discovery);
-  // A broad, moving glint catches the top of each pane. Keep the
-  // passengers' eyes clear and tie its travel to the wheels, even on seeks.
   const glint = wrap(-offset * 0.52, 82);
   c.save();
   c.beginPath();
@@ -320,7 +311,6 @@ function rollingStock(
     if (blink < 0.14) path(c, ink, [x - 1.2, -39.8, x + 1.2, -39.8], 1.25);
     else oval(c, x, -40.1, 1.25, 1.67, ink);
   }
-  // A greeting as the train enters, a wave just before it leaves.
   const wave = remaining < 6 ? 6 - remaining : wrap(t - 0.9, 32);
   const lift = wave < 2 ? Math.sin((wave * Math.PI) / 2) : 0;
   c.save();
@@ -343,7 +333,6 @@ function rollingStock(
     if (!discovery.backdrop) returnStamp(c, reunion, progress);
     c.restore();
   }
-  // The glass and the light behind the lyrics must follow the same bounce and lean.
   const windows = discovery?.backdrop ? c.getTransform() : undefined;
   c.restore();
   return windows;

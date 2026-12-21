@@ -19,14 +19,11 @@ export type TrainFrame = {
   nose: number;
   lean: number;
   car: Carriage | null;
-  // Passenger animation time and the end of the track on that same clock.
   t: number;
   duration: number;
   discovery?: Discovery;
 };
 
-// Song time places the carriage. The lake, catenary and particle layers have
-// one continuous clock and odometer, even across an empty track lookup.
 export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
   let car: Carriage | null = null,
     lastCar: Carriage | undefined;
@@ -76,8 +73,6 @@ export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
   }
   function cancelSkip(now: number) {
     if (!preview) return;
-    // Reverse even a partly completed exit instead of teleporting on a
-    // failed request. A same-ID restart also keeps its original passengers.
     if (last && car) {
       const from = last.car
         ? last.nose
@@ -105,8 +100,6 @@ export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
     boarding = !!last;
   }
   function tempo(bpm: number | null) {
-    // The derivative of railDistance at the handoff gives the current
-    // velocity even if another tempo was still fading in.
     if (anchor !== undefined) {
       const u = clamp(Math.abs(phase - anchor) / 1.8);
       initial = lerp(speed, initial, (1 - u) ** 2);
@@ -128,8 +121,6 @@ export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
     const local = still ? 0 : visual.ms / 1000;
     const t = Math.min(local, duration || Infinity);
     const target = trainPosition(width, t, duration);
-    // The scenery and passengers advance together. Only the destination on
-    // the rails follows the song when the train or progress bar is dragged.
     const dt = !last ? local : held !== undefined ? 0 : visual.elapsed / 1000;
     rideTime = rideTime === undefined ? local : rideTime + dt;
     const travel = (at: number) => railDistance(at, speed, anchor, initial);
@@ -145,12 +136,13 @@ export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
       held = undefined;
     } else if (
       visual.corrected &&
-      car && car === last?.car &&
-      !departure && !preview && !boarding &&
+      car &&
+      car === last?.car &&
+      !departure &&
+      !preview &&
+      !boarding &&
       Math.abs(last.nose - target) > 0.5
     ) {
-      // Close to either station a small timing correction can move the
-      // train by a whole window. Ease from the last visible position.
       entrance = {
         start: now,
         from: last.nose,
@@ -164,7 +156,6 @@ export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
       lean: visual.lean,
       car,
       t: rideTime,
-      // Keep the conductor's farewell tied to the real time left.
       duration: rideTime + (duration - t),
     };
     if (departure) {
@@ -212,7 +203,8 @@ export function trainTrip(random: Random = Math.random, tickets = ticketFor) {
     hold(nose: number) {
       held = nose;
     },
-    aboard: (visible: Carriage | null) => !!visible && car === visible && !departure && !preview,
+    aboard: (visible: Carriage | null) =>
+      !!visible && car === visible && !departure && !preview,
     arrive,
     skip,
     cancelSkip,

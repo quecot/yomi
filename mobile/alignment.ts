@@ -67,7 +67,9 @@ export function fromLrc(track: RequestTrack, lrc: string): Timing | null {
     starts,
     rests: [...new Set(rests)],
     matched: p.matched,
-    ...(p.estimated ? { unmatched: p.rows.flatMap((row, i) => row.estimated ? [i] : []) } : {}),
+    ...(p.estimated
+      ? { unmatched: p.rows.flatMap((row, i) => (row.estimated ? [i] : [])) }
+      : {}),
     ...(words.length ? { words } : {}),
   };
   return validTiming(timing, lines.length, duration) ? timing : null;
@@ -88,8 +90,6 @@ export type Transcript = {
 type Point = { index: number; start: number; end: number; marks?: WordMark[] };
 type Spoken = { text: string; start: number; end: number; measured: boolean };
 
-// Only take whole, consecutive, timestamped words whose spelling matches
-// this verse. Never turn the interpolated letter positions below into cues.
 function wordMarks(text: string, words: Spoken[]) {
   if (words.length < 2 || words.some((w) => !w.measured)) return;
   const offsets = new Map<number, number>();
@@ -118,9 +118,6 @@ function wordMarks(text: string, words: Spoken[]) {
 const median = (values: number[]) =>
   values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-// Align letters rather than spaces. Japanese word boundaries, contractions,
-// misspellings and backing vocals seldom agree between ASR and a lyric sheet.
-// Affine gap costs allow unmatched sections without shifting an entire verse.
 function correspond(a: string, b: string) {
   const width = b.length + 1;
   if (!a || !b || width * (a.length + 1) > 8_000_000) return null;
@@ -151,7 +148,7 @@ function correspond(a: string, b: string) {
   let j = 0;
   for (let k = 1; k < width; k++) if (score[k] > score[j]) j = k;
   const result = new Int32Array(a.length).fill(-1);
-  for (let i = a.length, gap = 0; i && j; ) {
+  for (let i = a.length, gap = 0; i && j;) {
     const d = trace[i * width + j],
       step = gap || d & 3;
     if (step === 1) {
@@ -309,8 +306,6 @@ export function fromAudio(
     )
       rests.push(p.end + 700);
   }
-  // Some lyric sheets omit a final reprise. Only repeat a contiguous run
-  // heard after the last written line. Keep the original text untouched.
   let reprises: Timing["reprises"];
   const measured = pts.slice();
   if (last.index === n - 1 && duration - last.end > 10000) {

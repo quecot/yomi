@@ -8,8 +8,6 @@ import { passengerWatch, type Stamp } from "./passengers/encounter";
 import type { Carriage } from "./boarding";
 import { trainTrip, type Direction, type TrainFrame } from "./train-trip";
 
-// Keep the shoreline and house positions for the whole journey. During a
-// season change both sets of colours share the same train and wheel position.
 export function landscape(
   canvas: HTMLCanvasElement,
   id: string,
@@ -25,8 +23,6 @@ export function landscape(
   const scale = Math.min(width / 400, height / 356);
   const w = width / scale,
     h = height / scale;
-  // The full-width desktop panorama needs enough pixels for the carriage
-  // windows and wires. Keep a ceiling even on high-density 4K displays.
   const pixels = width >= 900 ? 1920 * 1080 : 1_050_000;
   const ratio =
     scale * Math.min(density || 1, 2, Math.sqrt(pixels / (width * height)));
@@ -51,7 +47,16 @@ export function landscape(
         pen.drawImage(layer.sheet, 0, 0, w, h);
         lake(pen, f.time);
         air.far(pen, f.time, f.distance);
-        const windows = train.draw(pen, f.t, f.distance, x, f.duration, f.lean, f.car, f.discovery);
+        const windows = train.draw(
+          pen,
+          f.t,
+          f.distance,
+          x,
+          f.duration,
+          f.lean,
+          f.car,
+          f.discovery,
+        );
         air.near(pen, f.time, f.distance, x);
         return windows;
       },
@@ -87,7 +92,10 @@ export function landscape(
       return current.season;
     },
     draw(frame: TrainFrame, season: Season, now: number, still: boolean) {
-      if (blend && (still || current.season !== season || now - blend.start >= 1350))
+      if (
+        blend &&
+        (still || current.season !== season || now - blend.start >= 1350)
+      )
         release();
       if (!blend && current.season !== season) {
         if (still) current.dispose();
@@ -155,8 +163,6 @@ export function journey(
     if (next === track) return;
     if (hint) season = hint;
     track = next;
-    // Even a very short skip clears the old shortcuts. A cached carriage
-    // can return before the intervening train ever came into view.
     watch = stamp && passengerWatch(stamp);
     revision++;
     lookup = undefined;
@@ -172,8 +178,6 @@ export function journey(
     carriage() {
       if (stopped || resized || !scene || !last || !trip.aboard(last.car))
         return;
-      // Project the frame actually on screen. The sky above the drawing is
-      // a CSS border, and the canvas backing store can be capped below DPR.
       const { left, top } = canvas.getBoundingClientRect();
       return {
         left,
@@ -190,8 +194,6 @@ export function journey(
     },
     confirm(next: string, getTempo: Tempo | undefined, nextSeason?: Season) {
       begin(next, nextSeason);
-      // Background trains use cruising speed without another network request.
-      // A same-track edit can keep a tempo we already fetched.
       if (getTempo) lookup = getTempo;
       else if (!lookup) trip.tempo(null);
       season = nextSeason;
@@ -220,8 +222,6 @@ export function journey(
         instant = performance.now();
       const key = Math.floor(now / 60000);
       try {
-        // During a drawer drag keep animating the cached scenery and rebuild
-        // its high-resolution layers only once the viewport has settled.
         const refresh = !scene || (!resizing && (resized || key !== minute));
         if (refresh) {
           const { clientWidth: w, clientHeight: h } = canvas;
@@ -252,8 +252,19 @@ export function journey(
         const desired = activeSeason ?? calendarSeason(new Date(now));
         if (watch) {
           frame.discovery = watch(
-            track, frame, world.width, world.active, desired, instant, now,
-            allowDiscovery && playing && !seeking && ms < duration && trip.aboard(frame.car), still,
+            track,
+            frame,
+            world.width,
+            world.active,
+            desired,
+            instant,
+            now,
+            allowDiscovery &&
+              playing &&
+              !seeking &&
+              ms < duration &&
+              trip.aboard(frame.car),
+            still,
           );
           if (!fullTrain && frame.discovery) frame.discovery.backdrop = true;
         }
@@ -263,7 +274,8 @@ export function journey(
           world.season === desired &&
           still === lastStill &&
           last &&
-          !frame.discovery && !last.discovery &&
+          !frame.discovery &&
+          !last.discovery &&
           frame.time === last.time &&
           frame.car === last.car &&
           frame.nose === last.nose &&
@@ -273,7 +285,8 @@ export function journey(
         const windows = world.draw(frame, desired, instant, still || seeking);
         last = frame;
         lastStill = still;
-        if (windows && frame.discovery) return { windows, cue: frame.discovery };
+        if (windows && frame.discovery)
+          return { windows, cue: frame.discovery };
       } catch {
         stopped = true;
         canvas.hidden = true;

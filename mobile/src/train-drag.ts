@@ -76,8 +76,6 @@ export function trainDrag(
       const start = hit(e);
       if (!start) return;
       const { train, car, x, rear, front } = start;
-      // Anchor to the grabbed window, not to the centre. Both song endpoints
-      // remain reachable even during the entrance or with reduced motion.
       const slop = 9;
       const reach = (finger: number, train: number) =>
         Math.max(1, Math.min(finger - slop - 6, Math.max(44, train)));
@@ -88,8 +86,6 @@ export function trainDrag(
         scroller,
         e,
         (event, position, total) => {
-          // Captured pointer events can still arrive under an open dialog,
-          // including a release before the observer has run.
           if (blocked()) return null;
           const dx = event.clientX - e.clientX;
           if (!moving) {
@@ -126,8 +122,6 @@ export function trainDrag(
         },
       );
       if (!cancel) return;
-      // Clear the preview even if the finger stays still while a sheet opens
-      // or the playback drawer changes the geometry of the canvas.
       if (sheet)
         interrupt.observe(sheet, {
           attributes: true,

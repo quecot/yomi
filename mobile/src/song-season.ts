@@ -3,8 +3,6 @@ import type { Season } from "./daylight";
 import { active, type Line, type WordMark } from "./timing";
 import { createWordClock, type WordClock } from "./word-clock";
 
-// Kana lyrics often have no spaces. Accept particles and common compounds,
-// but don't read e.g. はるか, なつかしい or あきらめる as seasons.
 function names(kanji: string, kana: string, latin: string) {
   const boundary =
     "(?=$|[^ぁ-ゖー]|[のがをはもとにへでやだねよさ]|から|まで|めく|らしい|いろ|ぞら|かぜ|まつり|やすみ|げしき|うた|おと|びより|きた|くる|うらら|らんまん|はる|なつ|あき|ふゆ)";
@@ -14,8 +12,6 @@ function names(kanji: string, kana: string, latin: string) {
   );
 }
 
-// Only explicit names can move the scene mid-song. Imagery helps pick
-// a single season, without changing the weather at every snow metaphor.
 const clues: Record<Season, { name: RegExp; image: RegExp; hint: RegExp }> = {
   spring: {
     name: names(
@@ -67,7 +63,6 @@ function normalize(text: string) {
 }
 
 function clean(text: string) {
-  // Preserve offsets for enhanced LRC. A cherry-blossom shower is spring.
   return normalize(text)
     .replace(
       /\[(?:[a-z]+:|[0-9]+:)[^\]\n]*\]|<\d+:[^>\n]+>|\b(?:feat(?:uring)?|ft)\.?\s+[^\n)]+|\b(?:hot|cold|mineral) springs?\b|青春|思春期|夏目|名雪/gu,
@@ -84,7 +79,6 @@ function clean(text: string) {
 
 function infer(text: string): Season | undefined {
   const s = clean(text);
-  // A named season beats imagery from another, as in 春の雪.
   const named = seasons.filter((season) => s.search(clues[season].name) >= 0);
   if (named.length === 1) return named[0];
   let winner: Season | undefined;
@@ -111,12 +105,9 @@ export function songSeason(title: string, lyrics = ""): Season | undefined {
 export type SeasonPlan = {
   base?: Season;
   changes: { ms: number; season: Season }[];
-  // Additional display boundaries, keyed by lyric row. Never saved to LRC.
   pulses?: Map<number, WordMark[]>;
 };
 
-// The clock uses UTF-16 offsets in the untrimmed source. NFKC can contract
-// half-width kana and expand ligatures, even within the same line.
 function sourceOffsets(text: string) {
   const offsets: number[] = [];
   for (const piece of text.matchAll(/.[\p{M}ﾞﾟ]*/gsu)) {
@@ -135,22 +126,23 @@ export function planSeasons(
 ): SeasonPlan {
   const base = infer(title);
   if (timed) {
-    const cues = new Map<number, { season: Season; row: number; at: number } | null>();
+    const cues = new Map<
+      number,
+      { season: Season; row: number; at: number } | null
+    >();
     for (const [i, row] of rows.entries()) {
       const text = clean(row.text);
-      const until = rows[i + 1]?.ms ?? duration ?? row.marks?.at(-1)?.ms ?? row.ms;
+      const until =
+        rows[i + 1]?.ms ?? duration ?? row.marks?.at(-1)?.ms ?? row.ms;
       let offsets: number[] | undefined;
       let onset: ((at: number) => number) | undefined;
       for (const season of seasons) {
         for (const match of text.matchAll(clues[season].name)) {
-          // Share the pulse's exact syllable anchors, interpolation and local
-          // cadence. Build the clock only for songs with explicit seasons.
           clock ??= createWordClock(rows);
           onset ??= clock(i, until).onset;
           if (text !== row.text) offsets ??= sourceOffsets(row.text);
           const at = offsets?.[match.index] ?? match.index;
           const ms = onset(at);
-          // Two names at the same instant give no reliable change point.
           if (!cues.has(ms)) cues.set(ms, { season, row: i, at });
           else if (cues.get(ms)?.season !== season) cues.set(ms, null);
         }
@@ -162,15 +154,19 @@ export function planSeasons(
       if (!cue || cue.season === changes.at(-1)?.season) continue;
       const { season, row, at } = cue;
       changes.push({ ms, season });
-      // Only add a missing word edge on a real transition. Preserve the
-      // original group when it already begins at the sung syllable.
       const line = rows[row];
       if (
         (changes.length === 1 && season === base) ||
-        !at || ms <= line.ms ||
-        ms >= (rows[row + 1]?.ms ?? duration ?? line.marks?.at(-1)?.ms ?? line.ms) ||
+        !at ||
+        ms <= line.ms ||
+        ms >=
+          (rows[row + 1]?.ms ??
+            duration ??
+            line.marks?.at(-1)?.ms ??
+            line.ms) ||
         line.marks?.some((mark) => mark.at === at || mark.ms === ms)
-      ) continue;
+      )
+        continue;
       const extra = pulses.get(row) ?? [];
       extra.push({ at, ms });
       pulses.set(row, extra);
@@ -184,6 +180,12 @@ export function planSeasons(
   };
 }
 
-export function seasonAt(plan: SeasonPlan, ms: number, override?: Season | null): Season | undefined {
-  return override ?? plan.changes[active(plan.changes, ms)]?.season ?? plan.base;
+export function seasonAt(
+  plan: SeasonPlan,
+  ms: number,
+  override?: Season | null,
+): Season | undefined {
+  return (
+    override ?? plan.changes[active(plan.changes, ms)]?.season ?? plan.base
+  );
 }

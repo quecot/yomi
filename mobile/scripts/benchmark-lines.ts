@@ -1,11 +1,3 @@
-/**
- * bun scripts/benchmark-lines.ts <songs.jsonl> [planner.ts] [baseline.ts] [--plain]
- *
- * Each private JSONL row contains id, language, genre, title, artist,
- * duration (ms), and lines [{text, ms}] from a timed reference. Exclude
- * empty instrumental cues. Never commit the source lyrics. Only text, track
- * metadata and the explicitly retained anchors reach the planner.
- */
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { plan } from "../src/sync";
@@ -134,8 +126,6 @@ function metrics(results: Result[]) {
   };
 }
 
-// Repeated lines within a song are correlated. Resample songs, in pairs,
-// instead of treating each line as an independent observation.
 function compare(current: Result[], base: Result[]) {
   const delta = current.map((r, i) => r.meanAbs - base[i].meanAbs);
   let seed = 12345;

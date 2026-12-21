@@ -1,5 +1,3 @@
-// A verse can wrap. Its element spans the whole row, but a Range gives
-// us the individual runs of text, including ruby and word highlights.
 function blank(target: Element, event: MouseEvent) {
   if (target.id === "scroll" || target.id === "lines") return true;
   if (!event.detail || target.closest("ruby, .interlude")) return false;
@@ -8,7 +6,6 @@ function blank(target: Element, event: MouseEvent) {
   const range = target.ownerDocument.createRange();
   range.selectNodeContents(row);
   const rects = Array.from(range.getClientRects());
-  // Keep a small touch margin. If layout isn't available, preserve seeking.
   return (
     rects.length > 0 &&
     !rects.some(
@@ -34,12 +31,15 @@ export function lyricTap(
     "pointerdown",
     (e) => {
       if (!e.isPrimary || e.button !== 0) return cancel();
-      press = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp };
+      press = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        time: e.timeStamp,
+      };
     },
     { passive: true },
   );
-  // The train can be dragged entirely outside the scroller if pointer
-  // capture is unavailable. Its follow-up click can still target the verse.
   const view = scroller.ownerDocument.defaultView ?? window;
   function moved(e: PointerEvent) {
     if (!press || e.pointerId !== press.id || press.time === -Infinity) return;
@@ -51,7 +51,6 @@ export function lyricTap(
   }
   for (const type of ["pointermove", "pointerup", "pointercancel"] as const)
     view.addEventListener(type, moved, { capture: true, passive: true });
-  // Capture before a paragraph can turn a tap beside its words into a seek.
   scroller.addEventListener(
     "click",
     (e) => {

@@ -78,7 +78,6 @@ function horn(c: Pen, x: number, y: number, tilt: number, ivory: boolean) {
   c.restore();
 }
 
-// A studded kanabō. The hand pivots the whole club over one shoulder.
 function club(c: Pen, t: number) {
   c.save();
   c.translate(-9.29, 6.25);
@@ -163,7 +162,6 @@ function bean(c: Pen, x: number, y: number, tilt: number) {
 }
 
 function setsubun(c: Pen, t: number) {
-  // Each bean follows a different arc from the same wooden masu.
   for (let n = 0; n < 3; n++) {
     const a = 4 * t + (n * Math.PI * 2) / 3 + 0.4;
     const x = -10.32 + 2.9 * sin(a);
@@ -277,7 +275,6 @@ function oni(c: Pen, look: number, t: number) {
     oval(c, 0, 4.46, 2.28, 2.1, ink);
     oval(c, 0, 5.43, 1.49, 0.83, "#fa7291");
     path(c, milk, [-1.91, 2.67, -0.35, 2.32, -1.05, 4.22]);
-    // A nervous bead of sweat rolls past the ear.
     const drop = -0.98 + 0.65 * sin(4 * t);
     taper(c, "#039ade", 9.05, drop, 9.13, drop - 1.74, 8.63, drop - 3.99, 1.54);
     dot(c, 9.05, drop, 1.54, "#039ade");
@@ -461,7 +458,6 @@ function mummyWrap(c: Pen, t: number) {
     eye(c, 4.16 + 0.27 * side, -1.97, t + 0.19, false, "#ffcd34");
     oval(c, 5.99, 0.47, 1.49, 0.78, "#e86889");
   });
-  // One strip unravels just below the nose.
   c.beginPath();
   c.moveTo(-8.87, 3.7);
   c.quadraticCurveTo(-10.91, 5.85, -12.76, 2.51 + flap);
@@ -539,7 +535,6 @@ function tengu(c: Pen, look: number, t: number) {
     } else taper(c, ink, -3.27, 4.68, -0.84, 7.48, 1.64, 5.03, 0.54, 0.53);
   }
 
-  // The bridge widens into a rounded, lacquer-red tip.
   c.save();
   c.translate(0.02, mummy ? 2 : 1.75);
   c.rotate(-0.08);
@@ -589,7 +584,6 @@ function tengu(c: Pen, look: number, t: number) {
   if (emperor) butterfly(c, t);
 }
 
-// One large floating teardrop and a smaller flame inside it.
 function wisp(c: Pen, t: number, pink: boolean) {
   c.save();
   c.translate(0, 0.55 * sin(t * 3));

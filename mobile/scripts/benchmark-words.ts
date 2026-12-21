@@ -1,16 +1,3 @@
-/**
- * bun scripts/benchmark-words.ts corpus.json baseline.ts [candidate.ts] [--partial] [--json out]
- *
- * Private input: [{ lang, lines: [{ text, ms, marks: [{ at, ms }] }] }].
- * Only the next line start bounds a prediction. Neither stored end times nor
- * metadata reach the clocks. Keep lyrics outside the repository.
- * --partial leaves word timings visible on a reproducible half of the lines
- * so both clocks can use timed refrains. Visible inputs are never scored.
- * A visible line has a valid, inferred interior grapheme start before any
- * ruby grouping. Timing scores use exact UTF-16 matches, except for the
- * separate sharedVisible diagnostic at every reference on shared lines.
- * Errors are predicted minus reference milliseconds. Long means over 4 s.
- */
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { validMarks, type Line, type WordMark } from "../src/timing";
@@ -45,8 +32,6 @@ function positions(text: string) {
   return offsets;
 }
 
-// Finish inference on the entire song before consulting any reference,
-// including the diagnostic calls to onset() at otherwise hidden positions.
 function infer(clock: WordClock, input: readonly Line[]) {
   return input.slice(0, -1).map(({ ms }, i) => {
     const until = input[i + 1].ms;
@@ -56,9 +41,19 @@ function infer(clock: WordClock, input: readonly Line[]) {
   });
 }
 
-function score(songs: Song[], base: typeof createWordClock, next: typeof createWordClock) {
+function score(
+  songs: Song[],
+  base: typeof createWordClock,
+  next: typeof createWordClock,
+) {
   const rows: Row[] = [];
-  const skipped = { boundary: 0, missing: 0, invalid: 0, noInteriorCue: 0, revealed: 0 };
+  const skipped = {
+    boundary: 0,
+    missing: 0,
+    invalid: 0,
+    noInteriorCue: 0,
+    revealed: 0,
+  };
   let seed = 84621;
   const seen = new Set<string>();
   for (const [song, { lines, lang }] of songs.entries()) {
@@ -80,13 +75,24 @@ function score(songs: Song[], base: typeof createWordClock, next: typeof createW
       .normalize("NFKC");
     if (seen.has(key)) throw Error("Duplicate lyrics");
     seen.add(key);
-    const input: readonly Line[] = Object.freeze(!partial ? clean : clean.map((line, i) => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const marks = lines[i].marks;
-      if (seed >= 2 ** 31 || !marks?.length ||
-          !validMarks(marks, line.ms, line.text.length, clean[i + 1]?.ms)) return line;
-      return Object.freeze({ ...line, marks: marks.map(({ at, ms }) => Object.freeze({ at, ms })) });
-    }));
+    const input: readonly Line[] = Object.freeze(
+      !partial
+        ? clean
+        : clean.map((line, i) => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            const marks = lines[i].marks;
+            if (
+              seed >= 2 ** 31 ||
+              !marks?.length ||
+              !validMarks(marks, line.ms, line.text.length, clean[i + 1]?.ms)
+            )
+              return line;
+            return Object.freeze({
+              ...line,
+              marks: marks.map(({ at, ms }) => Object.freeze({ at, ms })),
+            });
+          }),
+    );
     const before = infer(base(input), input),
       after = infer(next(input), input);
     let latest = -1;
@@ -116,15 +122,19 @@ function score(songs: Song[], base: typeof createWordClock, next: typeof createW
         continue;
       }
       const allowed = positions(text);
-      const interior = (m: WordMark) => allowed.has(m.at) && m.ms > ms && m.ms < until;
+      const interior = (m: WordMark) =>
+        allowed.has(m.at) && m.ms > ms && m.ms < until;
       const gold = marks.filter(interior);
       if (!gold.length) {
         skipped.noInteriorCue++;
         continue;
       }
       function measure({ guesses, onset }: Prediction) {
-        if (guesses.length && !valid(guesses)) throw Error("Invalid inferred marks");
-        const emitted = new Map(guesses.filter(interior).map((m) => [m.at, m.ms]));
+        if (guesses.length && !valid(guesses))
+          throw Error("Invalid inferred marks");
+        const emitted = new Map(
+          guesses.filter(interior).map((m) => [m.at, m.ms]),
+        );
         const exact = new Map<number, number>();
         const onsets: number[] = [];
         if (!emitted.size) return { emitted: 0, exact, onsets };
@@ -181,8 +191,6 @@ function metrics(errors: number[]) {
   };
 }
 
-// Repetitions within a song are correlated. Bootstrap paired, equally
-// weighted song MAE differences. Negative means the candidate improved.
 function paired(pairs: Pair[]) {
   const songs = new Map<number, number[]>();
   for (const { song, baseline, candidate } of pairs) {
@@ -210,7 +218,9 @@ function paired(pairs: Pair[]) {
     improvedSongs: deltas.filter((x) => x < 0).length,
     worseSongs: deltas.filter((x) => x > 0).length,
     songMaeDelta: n ? round(sum(deltas) / n) : null,
-    pairedCI95: samples.length ? [quantile(samples, 0.025), quantile(samples, 0.975)] : null,
+    pairedCI95: samples.length
+      ? [quantile(samples, 0.025), quantile(samples, 0.975)]
+      : null,
   };
 }
 
@@ -259,7 +269,8 @@ function report(rows: Row[]) {
       if (baseline === undefined) added.push(candidate);
       else common.push({ song, baseline, candidate });
     }
-    for (const [at, error] of b.exact) if (!c.exact.has(at)) dropped.push(error);
+    for (const [at, error] of b.exact)
+      if (!c.exact.has(at)) dropped.push(error);
   }
   return {
     songs: new Set(rows.map((r) => r.song)).size,
@@ -271,7 +282,6 @@ function report(rows: Row[]) {
     dropped: metrics(dropped),
     newlyVisible: coverage(newlyVisible, "candidate"),
     lostVisible: coverage(lostVisible, "baseline"),
-    // Diagnostic only. onset() can return times for offsets never displayed.
     sharedVisible: { rows: sharedRows, ...paired(shared) },
   };
 }

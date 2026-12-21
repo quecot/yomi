@@ -13,8 +13,6 @@ export type LyricView = "both" | "plain" | "scenery";
 
 let dismiss: (() => void) | undefined;
 
-// Only the glass comes into focus through the dark, blurred backdrop. Sample
-// the finished drawing so the lights track every lean and season transition.
 function windowLights(scene: HTMLElement, source: HTMLCanvasElement) {
   const lights = new Map<number, HTMLCanvasElement>();
   return (frame?: ReturnType<Trip["paint"]>) => {
@@ -27,7 +25,8 @@ function windowLights(scene: HTMLElement, source: HTMLCanvasElement) {
     const { windows, cue } = frame;
     const { progress, reunion, sides } = cue;
     const fade = smooth(progress / 0.18) * smooth((1 - progress) / 0.28);
-    const width = Math.round(62 * windows.a), height = Math.round(52 * windows.d);
+    const width = Math.round(62 * windows.a),
+      height = Math.round(52 * windows.d);
     for (const side of ["left", "right"] as const) {
       const seat = seatWindows[side];
       const { bit } = seat;
@@ -45,15 +44,14 @@ function windowLights(scene: HTMLElement, source: HTMLCanvasElement) {
         scene.append(pane);
       }
       const center = windows.transformPoint(seat);
-      const x = center.x - width / 2, y = center.y - height / 2;
+      const x = center.x - width / 2,
+        y = center.y - height / 2;
       if (pane.width !== width) pane.width = width;
       if (pane.height !== height) pane.height = height;
       const pen = pane.getContext("2d");
       pen?.drawImage(source, x, y, width, height, 0, 0, width, height);
-      // The canvas can resize between two paints. Project its crop in
-      // relative coordinates so even a parked train keeps its light.
-      pane.style.left = 100 * x / source.width + "%";
-      pane.style.width = 100 * width / source.width + "%";
+      pane.style.left = (100 * x) / source.width + "%";
+      pane.style.width = (100 * width) / source.width + "%";
       pane.style.setProperty("--pane-y", String(y / source.height));
       pane.style.setProperty("--pane-height", String(height / source.height));
       pane.style.opacity = String(fade);
@@ -61,7 +59,6 @@ function windowLights(scene: HTMLElement, source: HTMLCanvasElement) {
   };
 }
 
-// One canvas stays behind the scrolling text for the entire listening session.
 export function journeyView(
   scroller: HTMLElement,
   reduced: MediaQueryList,
@@ -101,7 +98,11 @@ export function journeyView(
     nextPaint = 0;
   }
 
-  function reveal(id: string, season?: Season, tempo?: () => Promise<number | null>) {
+  function reveal(
+    id: string,
+    season?: Season,
+    tempo?: () => Promise<number | null>,
+  ) {
     gesture?.reset();
     window.clearTimeout(delay);
     status.setAttribute("aria-hidden", "true");
@@ -134,7 +135,6 @@ export function journeyView(
       box.classList.toggle("continuing", !!trip);
       if (trip) {
         trip.begin(id, season);
-        // A quick lyrics-to-lyrics handoff must never flash the full panorama.
         if (backdrop)
           delay = window.setTimeout(() => {
             backdrop = false;
@@ -148,7 +148,11 @@ export function journeyView(
         }, 180);
       }
     },
-    confirm(id: string, season: Season | undefined, tempo: () => Promise<number | null>) {
+    confirm(
+      id: string,
+      season: Season | undefined,
+      tempo: () => Promise<number | null>,
+    ) {
       reveal(id, season, tempo);
     },
     vocals(id: string, season?: Season) {
@@ -169,15 +173,12 @@ export function journeyView(
     paint(...frame: Frame) {
       last = frame;
       if (backdrop && plain) return;
-      // Only the very faint background runs at half rate. Text and scrubbing
-      // continue on the player's original clock.
       if (backdrop && frame[3] && !frame[4]) {
         const now = performance.now();
         if (now < nextPaint) return;
         nextPaint = now + 55;
       }
       const notice = trip?.paint(...frame);
-      // Match the thumbnail's frame rate while the glass is in focus.
       if (notice && !reduced.matches) nextPaint = 0;
       light(notice);
     },
@@ -188,11 +189,16 @@ export function journeyView(
       trip?.dispose();
       status.setAttribute("aria-hidden", "true");
       box.classList.remove("looking");
-      if (!fade || !trip || reduced.matches || document.hidden || !box.animate) {
+      if (
+        !fade ||
+        !trip ||
+        reduced.matches ||
+        document.hidden ||
+        !box.animate
+      ) {
         box.remove();
         return;
       }
-      // A failed lookup still fades gently into the missing-lyrics actions.
       const animation = box.animate([{ opacity: 0 }], {
         duration: 340,
         easing: "ease-out",

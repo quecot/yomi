@@ -33,8 +33,6 @@ export type CoverFrame = {
 };
 const thumbnail: CoverFrame = { width: 44, height: 44, radius: 10, top: 17 };
 
-// Album art is measured in CSS pixels. The train and the ticket share the
-// same small enamel window in drawing units, independent of the album.
 export function reflection(
   c: Pen,
   face: Face,
@@ -44,11 +42,8 @@ export function reflection(
   const color = highlightColor(face);
   if (!color || progress <= 0 || progress >= 1) return;
   const art = cover === true ? thumbnail : cover;
-  // The large desktop sleeve stays quiet. Only the toolbar thumbnail glints.
   if (art && (art.width > 80 || art.height > 80)) return;
   const stroke = art ? 1.55 : 1.3;
-  // The centre of the stroke lies just outside the album. Offset the
-  // corner by the same distance so the two curves stay concentric.
   const w = art ? art.width / 2 + 1 : 18,
     h = art ? art.height / 2 + 1 : 14,
     radius = art ? art.radius + 1 : 8;
@@ -71,8 +66,6 @@ export function reflection(
   c.fillRect(-w, -h, w * 2, h * 2);
   c.restore();
   const corner = radius * (1 - Math.SQRT1_2);
-  // A short landscape header may leave only 3 px above the cover.
-  // Slide the top spark along its corner so the entire halo stays in view.
   const top = art ? Math.max(corner, 11 - art.top) : 3;
   for (const [dx, dy, delay] of [
     [-1, 1, 0],
@@ -83,7 +76,8 @@ export function reflection(
     if (f <= 0 || f >= 1) continue;
     const s = Math.sin(Math.PI * f);
     const px = dx * (w - (art ? corner : 2));
-    const py = (dy < 0 ? top - h : h - (art ? corner : 3)) - (art ? f - 0.5 : f) * 4;
+    const py =
+      (dy < 0 ? top - h : h - (art ? corner : 3)) - (art ? f - 0.5 : f) * 4;
     glow(c, px, py, 9 * s, color + "99");
     sparkle(c, px, py, 6 * s, color);
     sparkle(c, px, py, 3.5 * s, "#fffef1");
@@ -91,8 +85,6 @@ export function reflection(
   c.restore();
 }
 
-// The arrowhead travels with the wet end of the stroke. Ease out of the
-// circle into a short diagonal so it finishes with a clear, square corner.
 function returnArrow(c: Pen, red: string, progress: number) {
   const trace = smooth((progress - 0.055) / 0.32);
   if (!trace) return;
@@ -112,14 +104,11 @@ function returnArrow(c: Pen, red: string, progress: number) {
   c.stroke();
   c.translate(x, y);
   c.rotate(angle - end + bounce * 0.075);
-  // Keep both tails inside the paper while moving, then open the tip.
   const head = (5.1 + 3.05 * tip + 0.78 * bounce) * smooth(trace / 0.15);
   if (head) path(c, red, [0, -head, 0, 0, head, 0], 4.15);
   c.restore();
 }
 
-// A complete seal issues a ticket. A return traces the ring around the
-// same mountain, keeping the illustration upright.
 export function seal(
   c: Pen,
   holiday: boolean,
@@ -179,8 +168,6 @@ export function seal(
   c.restore();
 }
 
-// A second visit leaves a small ink impression above the actual rider.
-// No text or portrait, and nothing new to collect.
 export function returnStamp(c: Pen, face: Face, progress: number) {
   if (progress <= 0 || progress >= 1) return;
   const press = clamp(progress / 0.18);
@@ -201,7 +188,6 @@ export function returnStamp(c: Pen, face: Face, progress: number) {
   c.shadowBlur = 0;
   c.shadowOffsetY = 0;
   seal(c, finish(face, face.look) === "winter", 15, "", progress);
-  // A little dry ink breaks up the edges of the impression.
   for (let j = 0; j < 43; j++) {
     const a = j * 2.39996,
       r = j % 2 ? 11.6 : (j * 37) % 10;

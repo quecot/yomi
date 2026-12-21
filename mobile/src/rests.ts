@@ -1,27 +1,23 @@
 import { validMarks, type Line } from "./timing";
 
-// Indices always refer to the original lyric rows. Never insert a synthetic
-// line into the data used by furigana, tap-to-seek and the lyric editor.
 export type Rest = {
   start: number;
   end: number;
-  next: number; // rows.length for a marked instrumental ending
-  marker: number; // -1 if no timestamped rest was supplied
+  next: number;
+  marker: number;
 };
 
 export function isRestMarker(text: string) {
   const value = text.normalize("NFKC").trim();
   return (
     !value ||
-    /^[\s♩♪♫♬🎵🎶🎼\uFE0F]+$/u.test(value) ||
+    /^(?:[\s♩♪♫♬🎵🎶🎼]|\uFE0F)+$/u.test(value) ||
     /^[[(【]\s*(?:instrumental|music|música|interlude|interludio|間奏|前奏|後奏)\s*[\])】]$/iu.test(
       value,
     )
   );
 }
 
-// LRC generally supplies starts, not ends. Give long phrases enough time to
-// finish, including Japanese lyrics where a single kanji may take several beats.
 function phraseTime(text: string) {
   let ms = 900;
   for (const char of text) {
@@ -40,8 +36,6 @@ export function planRests(
   anchors: readonly Line[] = [],
 ): Rest[] {
   if (!Number.isFinite(duration) || duration <= 0) return [];
-  // A pasted caption can split into several verses. Only the original
-  // timestamped verse is an anchor, even when another line has the same text.
   const key = (line: Line) => line.ms + ":" + line.text;
   const fixed = estimated ? new Set(anchors.map(key)) : undefined;
   const measured = (i: number) => !fixed || fixed.has(key(rows[i]));
@@ -63,8 +57,6 @@ export function planRests(
     vocals.push(i);
   }
   if (!vocals.length) return [];
-  // A slow song can regularly have ten seconds between sung lines. Use
-  // the lower median so one long interlude cannot skew a short sample.
   gaps.sort((a, b) => a - b);
   const cadence = gaps.length < 2 ? 6000 : gaps[(gaps.length - 1) >> 1];
   const rests: Rest[] = [];
@@ -73,8 +65,6 @@ export function planRests(
     const next = vocals[i] ?? rows.length;
     const end = rows[next]?.ms ?? duration;
     if (end <= 0 || end > duration) continue;
-    // Coalesce repeated blank cues. A simultaneous translation or blank
-    // cannot establish that the singer stopped at the start of the line.
     let marker = prev + 1;
     while (prev >= 0 && marker < next && rows[marker].ms === rows[prev].ms)
       marker++;
@@ -83,8 +73,6 @@ export function planRests(
     if (marker >= 0) {
       if (prev >= 0) start = Math.max(0, rows[marker].ms);
     } else {
-      // An intro needs just the first onset. A gap between verses
-      // needs both onsets. Explicit silence markers always take priority.
       if (
         next === rows.length ||
         !measured(next) ||
@@ -97,8 +85,6 @@ export function planRests(
         if (gap < Math.max(10000, 2 * cadence)) continue;
         const hold = Math.max(5000, cadence, phraseTime(text));
         start = Math.max(0, ms + hold);
-        // An enhanced LRC can end with a release or just the onset of
-        // the final word. Allow time for any text still left to sing.
         if (marks && validMarks(marks, ms, text.length, end)) {
           const last = marks[marks.length - 1];
           const tail = text.slice(last.at);
@@ -113,7 +99,6 @@ export function planRests(
   return rests;
 }
 
-// Half-open intervals hand back the highlight exactly on the next lyric.
 export function restAt(rests: readonly Rest[], ms: number) {
   let lo = 0,
     hi = rests.length;

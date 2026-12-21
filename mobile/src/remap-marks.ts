@@ -3,9 +3,6 @@ import { validMarks, type Line, type WordMark } from "./timing";
 
 let splitter: Intl.Segmenter | undefined;
 
-// Retain both sides of a gap. An end cue can come before the space and
-// the next onset after it. The two timestamps must survive even if the
-// translation between spellings removes that space entirely.
 function boundaries(text: string) {
   const position = new Map<number, number>();
   const starts = new Map<number, number>();
@@ -27,9 +24,11 @@ function boundaries(text: string) {
   return { key, position, starts, ends };
 }
 
-// LRC offsets refer to the untouched UTF-16 string. Do not transfer a
-// boundary through a different word, a reading, or part of a grapheme.
-export function remapMarks(source: Line, row: Line, lookup = boundaries): Line["marks"] {
+export function remapMarks(
+  source: Line,
+  row: Line,
+  lookup = boundaries,
+): Line["marks"] {
   const marks = source.marks;
   if (!marks || !validMarks(marks, source.ms, source.text.length)) return;
   const delta = row.ms - source.ms;
@@ -63,7 +62,6 @@ export function remapMarks(source: Line, row: Line, lookup = boundaries): Line["
   return mapped;
 }
 
-// Each layout owns its cache. Do not retain the lyrics across songs.
 export function createMarkRemapper() {
   const cache = new Map<string, ReturnType<typeof boundaries>>();
   function lookup(text: string) {

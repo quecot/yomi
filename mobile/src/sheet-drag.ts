@@ -1,4 +1,3 @@
-// Use the same grabber gesture on the public sign-in sheet and the player.
 export function sheetDrag(
   sheet: HTMLDialogElement,
   handle: HTMLElement,

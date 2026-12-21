@@ -1,4 +1,3 @@
-// Timing is a function of the playhead so that either gesture can be scrubbed.
 function ease(a, b, t) {
   const p = Math.max(0, Math.min(1, (t - a) / (b - a)));
   return p * p * (3 - 2 * p);
@@ -32,7 +31,7 @@ function wing(c, side, lift, spread) {
   c.bezierCurveTo(16, -3, 14, 3, 8, 3.5);
   c.bezierCurveTo(10, 7, 3, 9, -2, 4);
   c.closePath();
-  c.fillStyle = '#ecd4ff';
+  c.fillStyle = "#ecd4ff";
   c.fill();
   c.beginPath();
   c.moveTo(-1, 1);
@@ -42,16 +41,16 @@ function wing(c, side, lift, spread) {
   c.quadraticCurveTo(11, 2, 4, 2);
   c.lineTo(7, 3.5);
   c.quadraticCurveTo(3, 6, -1, 3);
-  c.fillStyle = '#fffaef';
+  c.fillStyle = "#fffaef";
   c.fill();
   c.restore();
 }
 
 function littleHeart(c, joy) {
   const glaze = c.createLinearGradient(0, -12, 3, 12);
-  glaze.addColorStop(0, '#ffb1c3');
-  glaze.addColorStop(0.4, '#ff698e');
-  glaze.addColorStop(1, '#ec3365');
+  glaze.addColorStop(0, "#ffb1c3");
+  glaze.addColorStop(0.4, "#ff698e");
+  glaze.addColorStop(1, "#ec3365");
   c.beginPath();
   c.moveTo(0, -7.4);
   c.bezierCurveTo(-4.8, -15.4, -15.4, -11.8, -14.7, -2.9);
@@ -61,25 +60,25 @@ function littleHeart(c, joy) {
   c.bezierCurveTo(15.4, -11.8, 4.8, -15.4, 0, -7.4);
   c.closePath();
   c.save();
-  c.shadowColor = '#ff397d90';
+  c.shadowColor = "#ff397d90";
   c.shadowBlur = 6;
   c.fillStyle = glaze;
   c.fill();
   c.restore();
   c.lineWidth = 0.85;
-  c.strokeStyle = '#ffacc4';
+  c.strokeStyle = "#ffacc4";
   c.stroke();
 
-  oval(c, '#fff9ec', -9, -7.4, 3.1, 1.45, -0.64);
-  oval(c, '#fff5ef', -12, -3.85, 0.86, 0.94);
-  oval(c, '#ffdfde', 8.2, -8.1, 1.95, 0.95, 0.43);
+  oval(c, "#fff9ec", -9, -7.4, 3.1, 1.45, -0.64);
+  oval(c, "#fff5ef", -12, -3.85, 0.86, 0.94);
+  oval(c, "#ffdfde", 8.2, -8.1, 1.95, 0.95, 0.43);
   for (const side of [-1, 1]) {
     const x = side * 5.3;
-    oval(c, '#ffadab', side * 8, 2, 2.3, 1.28);
+    oval(c, "#ffadab", side * 8, 2, 2.3, 1.28);
     c.beginPath();
     c.moveTo(x - 1.5, 0.15 - joy * 0.55);
     c.quadraticCurveTo(x, -2.7 - joy * 1.8, x + 1.5, 0.15 - joy * 0.55);
-    c.strokeStyle = '#652340';
+    c.strokeStyle = "#652340";
     c.lineWidth = 1.6;
     c.stroke();
   }
@@ -87,9 +86,9 @@ function littleHeart(c, joy) {
   c.moveTo(-2.35, 1.45);
   c.quadraticCurveTo(0, 2.1, 2.35, 1.45);
   c.bezierCurveTo(2, 5.3 + joy * 2, -2, 5.3 + joy * 2, -2.35, 1.45);
-  c.fillStyle = '#6e203e';
+  c.fillStyle = "#6e203e";
   c.fill();
-  oval(c, '#ffb9af', 0, 3.5 + joy * 1.35, 1.32, 0.56 + joy * 0.28);
+  oval(c, "#ffb9af", 0, 3.5 + joy * 1.35, 1.32, 0.56 + joy * 0.28);
 }
 
 function drawHeart({ ctx: c, t, w, em, ink }) {
@@ -98,7 +97,8 @@ function drawHeart({ ctx: c, t, w, em, ink }) {
   const first = swell(0.105, 0.202, 0.325, t);
   const second = swell(0.36, 0.477, 0.68, t);
   const beat = 0.75 * first + second;
-  const gather = 0.6 * swell(0.03, 0.105, 0.17, t) + swell(0.257, 0.355, 0.412, t);
+  const gather =
+    0.6 * swell(0.03, 0.105, 0.17, t) + swell(0.257, 0.355, 0.412, t);
   const breath = swell(0.55, 0.74, 0.99, t);
   const lift = 0.42 * visible + 0.58 * beat - 0.21 * gather + 0.14 * breath;
 
@@ -107,15 +107,15 @@ function drawHeart({ ctx: c, t, w, em, ink }) {
     scaleX: 1 + 0.052 * beat - 0.021 * gather,
     scaleY: 1 + 0.107 * beat - 0.049 * gather + 0.02 * breath,
     color: blush(0.26 * visible + 0.74 * beat),
-    shadow: `0 0 ${em * 0.47}px rgba(255, 93, 142, ${0.56 * beat})`
+    shadow: `0 0 ${em * 0.47}px rgba(255, 93, 142, ${0.56 * beat})`,
   });
 
   c.save();
   c.globalAlpha *= visible;
-  const size = em / 30 * (0.42 + 0.58 * visible) * (0.93 + 0.19 * beat);
+  const size = (em / 30) * (0.42 + 0.58 * visible) * (0.93 + 0.19 * beat);
   c.translate(0, em * (1.04 + 0.055 * gather - 0.054 * beat - 0.033 * breath));
   c.scale(size * (1 + gather * 0.064), size * (1 - gather * 0.18));
-  c.lineCap = 'round';
+  c.lineCap = "round";
   const spread = Math.min(1, (w / em + 0.85) / 1.9);
   wing(c, -1, lift, spread);
   wing(c, 1, lift, spread);
@@ -123,11 +123,10 @@ function drawHeart({ ctx: c, t, w, em, ink }) {
   c.restore();
 }
 
-// The two halves of the print leave a sliver of the background visible.
 function lipPrint(c) {
   const top = c.createLinearGradient(0, -9, 0, 1);
-  top.addColorStop(0, '#ff978f');
-  top.addColorStop(1, '#f34066');
+  top.addColorStop(0, "#ff978f");
+  top.addColorStop(1, "#f34066");
   c.beginPath();
   c.moveTo(-17.6, -0.4);
   c.bezierCurveTo(-10, -1, -7.2, -12.6, -1.7, -7.5);
@@ -139,9 +138,9 @@ function lipPrint(c) {
   c.fillStyle = top;
   c.fill();
   const bottom = c.createLinearGradient(0, 0, 0, 9.5);
-  bottom.addColorStop(0, '#ed2e5c');
-  bottom.addColorStop(0.58, '#ff526e');
-  bottom.addColorStop(1, '#ff9497');
+  bottom.addColorStop(0, "#ed2e5c");
+  bottom.addColorStop(0.58, "#ff526e");
+  bottom.addColorStop(1, "#ff9497");
   c.beginPath();
   c.moveTo(-16.3, 1.1);
   c.bezierCurveTo(-10.7, 2.5, -7.7, -0.7, -4.3, 0.3);
@@ -152,7 +151,6 @@ function lipPrint(c) {
   c.fillStyle = bottom;
   c.fill();
 
-  // Broken lipstick ridges follow the curvature of each lip.
   c.beginPath();
   c.moveTo(-9.6, -3.4);
   c.lineTo(-6.8, -4.3);
@@ -162,16 +160,16 @@ function lipPrint(c) {
   c.lineTo(6.7, -4.9);
   c.lineTo(7.1, -5.6);
   c.closePath();
-  c.fillStyle = '#ffd4bb';
+  c.fillStyle = "#ffd4bb";
   c.fill();
   c.beginPath();
   c.moveTo(-8.8, 4.5);
   c.quadraticCurveTo(-5, 6.3, -1.6, 5.2);
   c.quadraticCurveTo(-4.8, 9.8, -8.8, 4.5);
-  c.fillStyle = '#ffe3c9';
+  c.fillStyle = "#ffe3c9";
   c.fill();
-  oval(c, '#fff3ec', 0.9, 6, 0.98, 0.63, -0.22);
-  oval(c, '#ffaaa6', 7.3, 4.4, 0.7, 2.4, 0.77);
+  oval(c, "#fff3ec", 0.9, 6, 0.98, 0.63, -0.22);
+  oval(c, "#ffaaa6", 7.3, 4.4, 0.7, 2.4, 0.77);
 }
 
 function kissPuff(c, x, y, size, angle, color) {
@@ -200,62 +198,62 @@ function drawKiss({ ctx: c, t, w, em, count, ink, glyph }) {
     color: blush(0.15 * visible + 0.85 * blushWave),
     x: em * (0.035 * pop - 0.017 * rebound),
     rotate: -0.025 * pop + 0.011 * rebound,
-    shadow: `0 0 ${em * 0.36}px rgba(255, 112, 125, ${0.54 * blushWave})`
+    shadow: `0 0 ${em * 0.36}px rgba(255, 112, 125, ${0.54 * blushWave})`,
   });
   for (let i = 0; i < count; i++) {
-    const delay = 0.16 * (count - i - 1) / Math.max(1, count - 1);
+    const delay = (0.16 * (count - i - 1)) / Math.max(1, count - 1);
     const hop = swell(0.405, 0.496, 0.65, t - delay);
     const settle = swell(0.58, 0.65, 0.767, t - delay);
     glyph(i, {
       y: em * (-0.111 * hop + 0.028 * settle),
       scaleY: 1 + 0.058 * hop - 0.035 * settle,
-      rotate: 0.044 * hop
+      rotate: 0.044 * hop,
     });
   }
 
   c.save();
   c.globalAlpha *= visible;
   c.scale(em / 30, em / 30);
-  c.lineCap = 'round';
-  const span = 30 * w / em;
+  c.lineCap = "round";
+  const span = (30 * w) / em;
   const start = -0.5 * span + 3;
   const end = 0.5 * span - 8;
-  const arcX = p => start + (end - start) * p;
-  const arcY = p => 28.4 + 7.4 * Math.sin(Math.PI * p) - 1.6 * p;
+  const arcX = (p) => start + (end - start) * p;
+  const arcY = (p) => 28.4 + 7.4 * Math.sin(Math.PI * p) - 1.6 * p;
 
-  // A pair of tapered brush strokes follows the flight, then catches up.
   const tail = ease(0.243, 0.651, t);
   if (tail < glide) {
     for (const offset of [0, 1]) {
       const from = tail + (glide - tail) * offset * 0.25;
       c.beginPath();
       for (let i = 0; i <= 24; i++) {
-        const p = from + (glide - from) * i / 24;
+        const p = from + ((glide - from) * i) / 24;
         c.lineTo(arcX(p), arcY(p) + offset * 4);
       }
       for (let i = 24; i >= 0; i--) {
-        const p = from + (glide - from) * i / 24;
-        const width = (2.8 - offset * 1.35) * Math.sin(i / 24 * Math.PI);
+        const p = from + ((glide - from) * i) / 24;
+        const width = (2.8 - offset * 1.35) * Math.sin((i / 24) * Math.PI);
         c.lineTo(arcX(p), arcY(p) + offset * 4 + width);
       }
-      c.fillStyle = offset ? '#ffd6a8' : '#ff8aa5';
+      c.fillStyle = offset ? "#ffd6a8" : "#ff8aa5";
       c.fill();
     }
   }
 
   const x = arcX(glide) - pucker * 2.5;
   const y = arcY(glide) - 1.7 * pop + 1.5 * rebound;
-  const size = (0.5 + 0.43 * visible + 0.23 * pop - 0.09 * rebound) * (1 - 0.42 * ease(0.73, 1, t));
+  const size =
+    (0.5 + 0.43 * visible + 0.23 * pop - 0.09 * rebound) *
+    (1 - 0.42 * ease(0.73, 1, t));
   c.save();
   c.translate(x, y);
   c.rotate(0.15 - 0.44 * glide - 0.05 * pop + 0.08 * rebound);
   c.scale(size * (1 - 0.32 * pucker), size * (1 + 0.28 * pucker));
-  c.shadowColor = '#ff52784d';
+  c.shadowColor = "#ff52784d";
   c.shadowBlur = 4;
   lipPrint(c);
   c.restore();
 
-  // A small pair of kisses drifts back against the direction of flight.
   for (let i = 0; i < 2; i++) {
     const age = ease(0.28 + i * 0.205, 0.763 + i * 0.209, t);
     const amount = Math.sin(Math.PI * age);
@@ -263,34 +261,117 @@ function drawKiss({ ctx: c, t, w, em, count, ink, glyph }) {
     const drift = Math.min(span * 0.54 + 5, 44);
     const px = end - 15 - (drift - 15) * ((i ? 0.1 : 0.4) + 0.49 * age);
     const py = 32 + i * 7 - age * 14;
-    kissPuff(c, px, py, amount * (i ? 4.2 : 5.4), -0.36 + age * 0.7, i ? '#ffd3a4' : '#ff809c');
+    kissPuff(
+      c,
+      px,
+      py,
+      amount * (i ? 4.2 : 5.4),
+      -0.36 + age * 0.7,
+      i ? "#ffd3a4" : "#ff809c",
+    );
   }
   c.restore();
 }
 
 export default [
   {
-    id: 'heart',
-    color: '#ff799e',
+    id: "heart",
+    color: "#ff799e",
     duration: 1790,
     words: {
-      es: ["corazón", "corazones", "latido", "latidos", "latir", "palpitar", "palpita", "latiendo", "me late", "palpitando"],
-      ca: ["cor", "cors", "batec", "batecs", "bategar", "batega", "bategant", "bateguen", "bategava"],
+      es: [
+        "corazón",
+        "corazones",
+        "latido",
+        "latidos",
+        "latir",
+        "palpitar",
+        "palpita",
+        "latiendo",
+        "me late",
+        "palpitando",
+      ],
+      ca: [
+        "cor",
+        "cors",
+        "batec",
+        "batecs",
+        "bategar",
+        "batega",
+        "bategant",
+        "bateguen",
+        "bategava",
+      ],
       en: ["heart", "hearts", "heartbeat", "heartbeats"],
-      ja: ["心", "こころ", "心臓", "しんぞう", "鼓動", "こどう", "ときめき", "ドキドキ", "ハート", "胸が高鳴る"],
+      ja: [
+        "心",
+        "こころ",
+        "心臓",
+        "しんぞう",
+        "鼓動",
+        "こどう",
+        "ときめき",
+        "ドキドキ",
+        "ハート",
+        "胸が高鳴る",
+      ],
     },
-    draw: drawHeart
+    draw: drawHeart,
   },
   {
-    id: 'kiss',
-    color: '#ff746f',
+    id: "kiss",
+    color: "#ff746f",
     duration: 2030,
     words: {
-      es: ["beso", "besos", "besito", "besitos", "besar", "bésame", "besarte", "besando", "besa", "besas", "besarme", "besamos", "besaste", "besándote", "besándome"],
-      ca: ["petó", "petons", "petonet", "petonets", "bes", "besos", "besar", "besa’m", "besa", "beses", "besar-te", "besar-me", "besant", "besant-nos"],
+      es: [
+        "beso",
+        "besos",
+        "besito",
+        "besitos",
+        "besar",
+        "bésame",
+        "besarte",
+        "besando",
+        "besa",
+        "besas",
+        "besarme",
+        "besamos",
+        "besaste",
+        "besándote",
+        "besándome",
+      ],
+      ca: [
+        "petó",
+        "petons",
+        "petonet",
+        "petonets",
+        "bes",
+        "besos",
+        "besar",
+        "besa’m",
+        "besa",
+        "beses",
+        "besar-te",
+        "besar-me",
+        "besant",
+        "besant-nos",
+      ],
       en: ["kiss", "kisses", "kissing", "kissed", "smooch", "smooches"],
-      ja: ["口づけ", "くちづけ", "口付け", "接吻", "せっぷん", "キス", "チュー", "ちゅっ", "キスして", "キスした", "口づけて", "くちづけて"],
+      ja: [
+        "口づけ",
+        "くちづけ",
+        "口付け",
+        "接吻",
+        "せっぷん",
+        "キス",
+        "チュー",
+        "ちゅっ",
+        "キスして",
+        "キスした",
+        "口づけて",
+        "くちづけて",
+      ],
     },
-    draw: drawKiss
-  }
+    draw: drawKiss,
+  },
 ];

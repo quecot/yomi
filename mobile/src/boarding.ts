@@ -1,13 +1,9 @@
-// Shared by the Worker and the player. The generated list contains only IDs
-// and outfit counts so that drawing code never ships in the Worker.
 import { roster } from "../generated/roster";
 import { liveries } from "./liveries";
 export { liveries };
 type Random = () => number;
 export type Passenger = keyof typeof roster;
 
-// The art uses the same pose indices as the review catalogue. Look 5 is
-// resolved from the local date at display time, never stored in the draw.
 export type Look = 0 | 1 | 2 | 3 | 4;
 export type Rider = { id: Passenger; look: Look };
 export const encounterInterval = 60_000;
@@ -63,8 +59,6 @@ export type Carriage = {
   coat: number;
 };
 
-// Pick the type of journey before choosing a face. Exclude both previous
-// riders within each pool, so avoiding repeats never changes the 50/40/10 split.
 export function board(last?: Carriage, random: Random = Math.random): Carriage {
   function seat(pool: readonly Passenger[], other?: Passenger): Rider {
     const choices = pool.filter(

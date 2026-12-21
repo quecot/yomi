@@ -27,7 +27,6 @@ const credit =
   /^(?:作[詞詩曲]|編曲|歌(?:手|唱)?|唄|詞|曲|歌詞|アーティスト|lyrics(?: by)?|music(?: by)?|artist|composer|written by|vocals?)\s*[:：]/i;
 
 export function originalText(data: Lyrics, source: string) {
-  // Older estimates have a generated LRC next to the user's original.
   return (
     (source === "Estimada" && data.plain) || data.synced || data.plain || ""
   );
@@ -58,7 +57,6 @@ export function encode(rows: Line[]) {
     .join("\n");
 }
 
-// Strip only untimed credits at the edges, never the stored text or a timed verse.
 function verses(raw: string, context: Context) {
   const lines = raw
     .split(/\r?\n/)
@@ -119,11 +117,19 @@ export function validTiming(t: Timing, count: number, duration: number) {
     (!Number.isInteger(t.matched) || t.matched < 0 || t.matched > count)
   )
     return false;
-  if (t.unmatched !== undefined && (
-    !Array.isArray(t.unmatched) || t.unmatched.length !== count - (t.matched ?? count) ||
-    !t.unmatched.every((index, i, all) =>
-      Number.isInteger(index) && index >= 0 && index < count && (!i || index > all[i - 1]))
-  )) return false;
+  if (
+    t.unmatched !== undefined &&
+    (!Array.isArray(t.unmatched) ||
+      t.unmatched.length !== count - (t.matched ?? count) ||
+      !t.unmatched.every(
+        (index, i, all) =>
+          Number.isInteger(index) &&
+          index >= 0 &&
+          index < count &&
+          (!i || index > all[i - 1]),
+      ))
+  )
+    return false;
   const repeats = t.reprises ?? [];
   if (
     !Array.isArray(repeats) ||
@@ -157,8 +163,6 @@ export function validTiming(t: Timing, count: number, duration: number) {
   return t.rests.every((ms) => ms > t.starts[0] && !starts.has(ms));
 }
 
-// Ordered matches keep repetitions separate. A verse can span up to three
-// adjacent lines on either side. Only the beginning of a group is measured.
 function match(text: string[], ref: Line[], context: Context) {
   const points = new Map<number, number>();
   const n = text.length,
@@ -223,7 +227,7 @@ function match(text: string[], ref: Line[], context: Context) {
     }
   let covered = 0,
     referenceCovered = 0;
-  for (let i = 0, j = 0; i < n && j < m; ) {
+  for (let i = 0, j = 0; i < n && j < m;) {
     const action = step[i * width + j];
     if (action === 1) i++;
     else if (action === 2) j++;
@@ -251,10 +255,6 @@ export function referenceLines(reference: string, duration: number) {
   );
 }
 
-// A partial paste can have a different lead-in from the available LRC.
-// A single nearby timestamp corroborates the clock. Shift even a short
-// lead-in only when multiple anchors agree exactly. For larger shifts
-// the existing one-second tolerance still allows manual timing jitter.
 function referenceOffset(
   manual: Map<number, number>,
   reference: Map<number, number>,
@@ -286,8 +286,6 @@ function completeAnchors(
     return;
   const shift = referenceOffset(known, points);
   if (shift === undefined) return;
-  // Reserve room for any missing lines on both sides of each timestamp.
-  // Manual anchors and their original words always take precedence.
   let next = 0,
     lastIndex = -1,
     lastMs = -1;
@@ -315,8 +313,6 @@ function completeAnchors(
 }
 
 function weight(text: string) {
-  // Count Japanese morae, including long vowels and small っ. Contracted
-  // sounds like きょ take a single beat. Unread kanji get a rough fallback.
   const normalized = clean(text);
   if (/[\p{Script=Han}\p{Script=Hiragana}ー]/u.test(normalized)) {
     const beats = normalized
@@ -352,8 +348,6 @@ export function plan(
       text,
       ms: timing.starts[i],
     }));
-    // Earlier partial alignments only reported a count. Never guess which
-    // of those starts were measured when that information is missing.
     if (matched < text.length)
       for (const i of timing.unmatched ?? rows.keys()) rows[i].estimated = true;
     for (const ms of timing.rests) rows.push({ text: "", ms });
@@ -389,7 +383,6 @@ export function plan(
     const ms = Math.max(0, s.ms - offset);
     if (ms > previous && ms < duration) {
       known.set(i, ms);
-      // The following estimate must not cut off the last pasted word.
       const last = s.marks?.at(-1);
       if (last && last.ms + ms - s.ms < duration)
         wordEnds.set(i, last.ms + ms - s.ms);
@@ -398,7 +391,9 @@ export function plan(
   }
   const shift = completeAnchors(known, points, wordEnds, text.length, duration);
   const rows: Line[] = text.map((text, i) =>
-    known.has(i) ? { text, ms: known.get(i)! } : { text, ms: 0, estimated: true },
+    known.has(i)
+      ? { text, ms: known.get(i)! }
+      : { text, ms: 0, estimated: true },
   );
   if (known.size < rows.length)
     estimateLines(
@@ -413,8 +408,6 @@ export function plan(
       wordEnds,
       context.cues === true || /^\[re:Yomi YouTube\]\r?\n/.test(raw),
     );
-  // Resolve by reference index BEFORE any clock shift. A group match
-  // alone is not sufficient to remap its individual word boundaries.
   const marked = new Map(ref.filter((l) => l.marks).map((l) => [l.ms, l]));
   for (const i of known.keys()) {
     const row = rows[i],

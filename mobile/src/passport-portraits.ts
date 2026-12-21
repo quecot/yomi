@@ -8,8 +8,6 @@ const ink = "#231e3d";
 const unpainted = ["#515868", "#333743", "#676e7b", "#303346"];
 
 function panel(c: Pen, trip?: Encounter, sky?: Daylight) {
-  // Keep the original enamel on every device. Old tickets have no paint
-  // information, so they use the classic red train.
   const [paint, shade, band, roof] = trip
     ? liveries[trip.paint ?? 0]
     : unpainted;
@@ -58,7 +56,6 @@ function pane(
     }
     windowTrim(c, { id }, look, time);
   } else {
-    // Isolate source-in inside the pane so it cannot tint the bodywork.
     box(c, -17.5, -13.5, 35, 27, 8, "#14161b", "#14161b", 2.7);
     c.save();
     c.beginPath();
@@ -101,8 +98,6 @@ export function drawPortrait(
   c.restore();
 }
 
-// Only the detail view shows the carriage. Freeze the light at the time of
-// the first trip even if the viewer is currently in another time zone.
 export function carriagePortrait(
   canvas: HTMLCanvasElement,
   id: PassengerId,

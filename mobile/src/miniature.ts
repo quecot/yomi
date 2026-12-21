@@ -6,8 +6,6 @@ import { conductor } from "./railway";
 import { clamp, lerp, mix, smooth } from "./daylight";
 import { box, dot, glow, oval, path, ramp, tau, type Pen } from "./ink";
 
-// World coordinates are in the plane of the record. Distance follows two
-// tangent approaches and a full lap, so the wheels never slide in a bend.
 export const pitch = 0.455;
 const up = Math.sqrt(1 - pitch * pitch);
 export const radius = 140;
@@ -21,8 +19,6 @@ const stop = -48;
 const ink = "#211c37";
 
 export function rail(at: number, out = 0): { x: number; z: number } {
-  // The same switch is visited twice. Unwrap the distance so each axle
-  // follows its own route through it, even when the car straddles the joint.
   if (at >= -junction && at <= loopLength + junction) {
     const angle = at / radius;
     return {
@@ -34,7 +30,6 @@ export function rail(at: number, out = 0): { x: number; z: number } {
 }
 
 function spur(at: number, out: number): { x: number; z: number } {
-  // Return to horizontal beyond the record, including on wide displays.
   if (Math.abs(at) > approach) {
     const rest = Math.abs(at) - approach;
     const bend = Math.max(0, turn - rest / easingRadius);
@@ -58,8 +53,6 @@ function spur(at: number, out: number): { x: number; z: number } {
   };
 }
 
-// The idle record has no Spotify track. Give it the same odds on every
-// entrance, keeping the cast fixed throughout a lap, even during a resize.
 let lastLap: number | undefined;
 let idleCar: Carriage | undefined;
 const noHolidays = new Set<Passenger>();
@@ -90,11 +83,8 @@ export function toyMotion(
   const u = clamp(t / 2.48);
   const run = u * (0.91 + u * (1.18 - 1.09 * u));
   const delay = Math.max(0, t - 2.48);
-  // Slightly overshoot the stop, settle on the springs, rock back to set off.
   const settle =
     (1 + 6.5 * delay) * Math.exp(-6.5 * delay) * Math.cos(6.6 * delay);
-  // Integrated smoothstep accelerates from rest to a steady rolling speed.
-  // Wider screens lengthen the approaches, never the trip around the record.
   const depart = 5.54,
     accelerate = 1.22;
   const leave = Math.max(0, t - depart);
@@ -135,8 +125,6 @@ export function toyMotion(
 
 type Motion = ReturnType<typeof toyMotion>;
 
-// Local length, width and height axes after steering and suspension pitch.
-// All three faces use the same projected corners, including the curved roof.
 function pose(m: Motion) {
   const rear = rail(m.at - 29),
     front = rail(m.at + 29);
@@ -216,7 +204,6 @@ function runningGear(c: Pen, p: Pose, at: number) {
   }
 }
 
-// Swept, rounded enamel sections. Small overlaps hide seams on Retina displays.
 function shell(
   c: Pen,
   p: Pose,
@@ -234,8 +221,6 @@ function shell(
   gradient.addColorStop(0.64, color);
   gradient.addColorStop(0.94, mix(color, "#411538", 0.24));
   gradient.addColorStop(1, mix(color, "#211648", 0.4));
-  // Gradients follow the local plane. A few projected slices suffice because
-  // each one overlaps the previous one by almost the full depth of the car.
   const slices = Math.max(1, Math.ceil((top - bottom) / 1.35));
   for (let step = 0; step <= slices; step++) {
     c.save();

@@ -14,7 +14,6 @@ const ink = "#231e3d";
 const ivory = "#fff4d2";
 const gold = "#ffcc43";
 
-// Contours in local face coordinates. Only the static silhouettes are cached.
 const outlines = new Map<string, Path2D>();
 function shape(c: Pen, paint: Paint, d: string, line = 0) {
   let p = outlines.get(d);
@@ -63,7 +62,6 @@ function eye(c: Pen, x: number, y: number, t: number, closed = false) {
   }
 }
 
-// The carp is a windsock. Its open mouth stays attached to the horn.
 function windsock(c: Pen, t: number) {
   c.save();
   c.translate(-6.2, -11.8);
@@ -97,7 +95,6 @@ function breath(c: Pen, t: number) {
 }
 
 function santJordi(c: Pen, t: number) {
-  // The stem pivots between his teeth, with a four-stripe ribbon under the rose.
   c.save();
   c.translate(-0.21, 1.97 + 0.27 * Math.sin(t * 2.15));
   c.rotate(0.049 * Math.sin(t * 2.73));
@@ -146,7 +143,6 @@ function santJordi(c: Pen, t: number) {
   );
   c.restore();
 
-  // A page lifts from the book, crosses the spine and settles on the other side.
   c.save();
   c.translate(-1.35, 5.63 + 0.16 * Math.sin(t * 2.15 + 0.62));
   mirror(c, () => {
@@ -301,7 +297,6 @@ function dragon(c: Pen, look: number, t: number) {
 }
 
 function kagamiMochi(c: Pen, t: number) {
-  // The Daruma itself is the first rice cake. A little orange balances on the second.
   c.save();
   c.translate(0, -10.92);
   c.rotate(-0.064 * Math.sin(t * 2.37));
@@ -326,7 +321,6 @@ function kagamiMochi(c: Pen, t: number) {
   c.restore();
 }
 
-// A spring at its weighted base brings the doll back upright.
 function daruma(c: Pen, look: number, t: number) {
   const brush = look === 1,
     plum = look === 2,
@@ -349,7 +343,6 @@ function daruma(c: Pen, look: number, t: number) {
     c.scale(0.98, 0.754);
   }
   if (sunrise) {
-    // Alternating folds frame the red sun on a ceremonial fan.
     c.save();
     c.translate(0, -4.3);
     c.rotate(0.057 * Math.sin(t * 3));
@@ -447,7 +440,6 @@ function daruma(c: Pen, look: number, t: number) {
 }
 
 function courier(c: Pen, t: number) {
-  // The cap sits a little to one side. Its brass badge is a tiny envelope.
   c.save();
   c.translate(-1, -9.48);
   c.rotate(-0.13);
@@ -497,7 +489,6 @@ function paperCrane(c: Pen, t: number) {
 }
 
 function courtCrown(c: Pen, t: number) {
-  // A hina doll's gilt crown with swinging peach-blossom beads.
   mirror(c, (s) => {
     shape(
       c,
@@ -622,7 +613,6 @@ function crane(c: Pen, look: number, t: number) {
       });
     }
     if (silk) {
-      // The crane weaver's crossed silk collar and dangling hair ornaments.
       mirror(c, () => {
         shape(
           c,

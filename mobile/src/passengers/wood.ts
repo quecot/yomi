@@ -27,7 +27,6 @@ function stroke(c: Pen, color: string, size: number) {
   c.stroke();
 }
 
-// All eyes face in the same direction even when the cheek is mirrored.
 function cheek(
   c: Pen,
   x: number,
@@ -97,7 +96,6 @@ function ranger(c: Pen, t: number) {
 }
 
 function honey(c: Pen, t: number) {
-  // Honey runs over the crown, just short of the bear's eyes.
   const drop = 0.53 * sin(2 * t);
   c.beginPath();
   c.moveTo(-10.5, -4.1);
@@ -181,7 +179,6 @@ function corn(c: Pen, t: number, fur: string) {
 }
 
 function bonfire(c: Pen, t: number) {
-  // A hand-held fountain of sparks and a little solstice-fire crest.
   const wind = 0.66 * sin(t * 5.3) + 0.23 * cos(t * 8);
   c.save();
   c.translate(-1, -5.71);
@@ -406,7 +403,6 @@ function deer(c: Pen, look: number, t: number) {
   c.rotate(0.045 * sin(1.78 * t) + (blossom ? -0.056 : 0));
   c.translate(0, 0.22 * cos(t * 2.64));
   pair(c, (side) => {
-    // Two short, rounded branches of velvet.
     c.beginPath();
     c.moveTo(3.34, -6.47);
     c.quadraticCurveTo(5.39, -9.83, 5.92, -13.94);
@@ -581,7 +577,6 @@ function electrodes(c: Pen, t: number) {
     taper(c, "#ecff66", 4.46, -0.27, 5.52, -1.13, 6.61, -2.09, 0.58, 0.13),
   );
   c.restore();
-  // Off-centre seams leave the snout and both eyes clear.
   c.save();
   c.translate(-3.54, -2.76);
   c.rotate(0.29);
@@ -817,7 +812,6 @@ function grapes(c: Pen, t: number) {
 }
 
 function chestnuts(c: Pen, t: number) {
-  // A knotted headscarf and a warm paper cone.
   const cloth = "#db3046";
   c.beginPath();
   c.moveTo(-11.48, 0.85);

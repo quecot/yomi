@@ -120,8 +120,6 @@ function platter(c: Pen) {
 }
 
 function rails(c: Pen, halfWidth: number) {
-  // An integer number of ties and samples per circle keeps the front arc
-  // exactly aligned on both visits, including the split in the points.
   const count = 90,
     stride = loopLength / count;
   const end = Math.ceil((halfWidth + 100) / stride);
@@ -204,7 +202,6 @@ function ambience(c: Pen, t: number) {
   }
 }
 
-// Only the fixed lighting, platter and track belong on the cached sheet.
 export function turntableScene(
   canvas: HTMLCanvasElement,
   width: number,
@@ -231,7 +228,6 @@ export function turntableScene(
     ) {
       c.clearRect(0, 0, w, h);
       c.save();
-      // Let the platter settle as the train approaches, only on first entry.
       if (time < 0.72) {
         const u = smooth(time / 0.55);
         c.translate(
@@ -260,8 +256,6 @@ export function turntableScene(
   };
 }
 
-// Share the existing player frame loop. Release the two canvases when a track
-// starts, and never fast-forward through the arrival after the app is hidden.
 export function turntableView(canvas: HTMLCanvasElement) {
   const sleeve = canvas.parentElement!;
   let scene: ReturnType<typeof turntableScene> | undefined;

@@ -22,8 +22,6 @@ export function mix(a: string, b: string, amount: number) {
   return "#" + c(1) + c(3) + c(5);
 }
 
-// A Japanese lakeshore, seen at the listener's local hour. Day length changes
-// through the year, without location permission or a call to a weather service.
 const midnight = {
   sky: "#131643",
   middle: "#3c46a0",
@@ -132,8 +130,6 @@ export function daylight(date: Date, season = calendarSeason(date)) {
   const distance = Math.abs(hour - 11.85);
   const altitude = halfDay - distance;
   const golden = hour < 11.85 ? sunrise : sunset;
-  // The song can change the foliage, weather and colour temperature. Keep
-  // the listener's local sunrise and sunset at the same time across tracks.
   const warmth =
     season === calendarSeason(date)
       ? summer
@@ -152,16 +148,12 @@ export function daylight(date: Date, season = calendarSeason(date)) {
   const disc = moon
     ? smooth((-altitude - 0.32) / 0.8)
     : smooth((altitude + 0.32) / 0.6);
-  // A complete arc from east to west for each luminary. Wrapping the
-  // lunar clock at dusk keeps it continuous across local midnight.
   const span = halfDay + 0.32;
   const progress = moon
     ? wrap(hour - 11.85 - span, 24) / (24 - 2 * span)
     : (hour - 11.85 + span) / (2 * span);
   const elevation = Math.sin(clamp(progress) * Math.PI);
   const sunX = 0.088 + 0.824 * progress;
-  // Negative in the east. Both shadows recede through twilight so they
-  // never jump across the scene when the moon takes over from the sun.
   const direction = (2 * progress - 1) * disc * (moon ? 0.48 : 1);
   const sunY =
     0.442 - (moon ? 0.231 : 0.215 + summer * 0.052) * elevation ** 0.78;
@@ -183,8 +175,6 @@ export function daylight(date: Date, season = calendarSeason(date)) {
 }
 export type Daylight = ReturnType<typeof daylight>;
 
-// A continuous tracking shot. Tempo changes the speed of the train and
-// nearby objects, not the apparent gravity of snow or the bird wingbeats.
 export const cruise = 40;
 export function railSpeed(bpm?: number | null) {
   if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm < 30 || bpm > 260)
@@ -192,8 +182,6 @@ export function railSpeed(bpm?: number | null) {
   return Math.max(18, Math.min(76, cruise * (bpm / 108) ** 1.08));
 }
 
-// Integrate the velocity ramp around the instant the metadata arrived.
-// The formula also works when seeking backwards, without a per-frame clock.
 export function railDistance(
   t: number,
   speed: number,
@@ -211,8 +199,6 @@ export function railDistance(
 }
 
 export const carriageWidth = 182;
-// Track the carriage for most of the song, with a few seconds at either
-// end for arrival and departure. Seeking uses the same path as playback.
 export function trainPosition(width: number, t: number, duration: number) {
   const center = (width + carriageWidth) / 2;
   if (!(duration > 0)) return center;
@@ -233,9 +219,6 @@ export function trainPosition(width: number, t: number, duration: number) {
   return lerp(left, right, (t - end) / (duration - 2 * end));
 }
 
-// The display owns its short run-out. Spotify time, the progress bar and
-// commands always use the unmodified position. Integrating a smooth throttle
-// gives the same stopping distance at 30 and 60 Hz, including interrupted ramps.
 export function trainMotion() {
   const rampMs = 1040;
   const integral = (x: number) => x ** 3 * (1 - x / 2);
@@ -253,8 +236,6 @@ export function trainMotion() {
     const corrected = reset && !seek && previous !== -Infinity;
     let elapsed = 0;
     if (reset) {
-      // A Spotify position correction can jump either way. Keep the
-      // landscape rolling only for the real time between visible frames.
       if (running && !seek && !gap) elapsed = dt;
       clock = ms;
       drive = playing ? 1 : 0;
@@ -266,7 +247,6 @@ export function trainMotion() {
         clock += Math.abs(integral(next) - integral(drive)) * rampMs;
         if (next === 1) clock += Math.max(0, dt - (next - drive) * rampMs);
       } else if (running) {
-        // Filter small remote clock corrections without reversing the wheels.
         clock += dt;
         const error = ms - clock;
         clock +=

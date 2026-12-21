@@ -73,7 +73,6 @@ function drop(c: Pen, x: number, y: number, r: number, angle: number) {
   c.restore();
 }
 
-// The metal changes from warm brass at the silhouette to pale gold in the light.
 function gild(c: Pen, x: number, y: number, w: number, h: number, t: number) {
   const g = c.createLinearGradient(x - w, y - h * 0.5, x + w, y + h * 0.5);
   const offset = 0.062 * sin(1.9 * t);
@@ -947,7 +946,6 @@ function chick(c: Pen, look: number, t: number) {
   if (rain) weatherDoll(c, t);
 }
 
-// Seasonal passengers keep the same silhouettes as their regular counterparts.
 function santa(c: Pen, t: number) {
   const laugh = sin(6.22 * t);
   c.translate(0, 0.29 * laugh);
@@ -996,7 +994,6 @@ function watermelon(c: Pen, t: number) {
     oval(c, 9.14, 0.19, 2.07, 1.13, "#fe8d6b");
     oval(c, 10.25, 7.13, 4.22, 5.59, "#205aae", 0.63);
   });
-  // A twisted festival headband with two loose ends.
   c.save();
   c.translate(-8.57, -10.11);
   c.rotate(0.23 * bob);

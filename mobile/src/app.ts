@@ -1,4 +1,10 @@
-import { bindProfile, guest, profileCleared, profileKey, profilePath } from "./profile";
+import {
+  bindProfile,
+  guest,
+  profileCleared,
+  profileKey,
+  profilePath,
+} from "./profile";
 import { t, sourceLabel, seconds, localize, locale } from "./i18n";
 import { watchInstall } from "./install";
 import { trackInput, lyricFocus } from "./focus";
@@ -77,7 +83,7 @@ const breaks = interludes(lines);
 const accents = phrasing();
 const preferences = lyricPreferenceSync(
   localStorage,
-  request => api("lyric-preferences", request),
+  (request) => api("lyric-preferences", request),
   preferencesChanged,
   () => toast(t("No se pudo guardar el cambio. Vuelve a intentarlo.")),
 );
@@ -88,26 +94,33 @@ const wordEffects = wordEffectSetting(
   () => import(WORD_EFFECTS_URL),
   toast,
   display,
-  change => preferences.edit("display", change),
+  (change) => preferences.edit("display", change),
 );
 let waiting: HTMLElement | undefined;
 let landscape: ReturnType<typeof journeyView> | undefined;
 const storedView = localStorage.getItem(profileKey("lyric-background"));
-let lyricView: LyricView = storedView === "off" ? "plain"
-  : storedView === "scenery" ? "scenery" : "both";
+let lyricView: LyricView =
+  storedView === "off"
+    ? "plain"
+    : storedView === "scenery"
+      ? "scenery"
+      : "both";
 let seasons: SeasonPlan = { changes: [] };
 let seasonOverride: Season | null = null;
 let seasonWrite = 0;
 const seasonPicker = el("season") as HTMLSelectElement;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-// Both wide layouts keep the toolbar open. Only a phone has a draggable row.
-const desktop = matchMedia("(min-width: 900px) and (min-height: 480px) and (pointer: fine)");
+const desktop = matchMedia(
+  "(min-width: 900px) and (min-height: 480px) and (pointer: fine)",
+);
 const landscapePhone = matchMedia(
   "(orientation: landscape) and (min-width: 540px) and (max-height: 600px) and (pointer: coarse)",
 );
 const wideLayout = () => desktop.matches || landscapePhone.matches;
 const record = turntableView(el("turntable") as HTMLCanvasElement);
-const drawer = playbackDrawer(el("controls-toggle"), reduced, () => center(!landscapePhone.matches));
+const drawer = playbackDrawer(el("controls-toggle"), reduced, () =>
+  center(!landscapePhone.matches),
+);
 const click = (id: string, fn: () => void) => (el(id).onclick = fn);
 const toggleTools = el("tools-toggle");
 function tools(open: boolean) {
@@ -133,7 +146,8 @@ document.addEventListener(
   true,
 );
 document.addEventListener("keydown", (e) => {
-  if (wideLayout() || e.key !== "Escape" || sheet.open || el("tools").hidden) return;
+  if (wideLayout() || e.key !== "Escape" || sheet.open || el("tools").hidden)
+    return;
   tools(false);
   toggleTools.focus({ preventScroll: true });
 });
@@ -175,16 +189,26 @@ function toast(text: string) {
 }
 const modal = sheets(sheet),
   show = modal.show;
-const album = passport(sheet, modal, reduced, body => api("passport", body), () => {
-  // Landscape phones and desktops keep their tools permanently visible.
-  if (wideLayout() || el("tools").hidden) return;
-  const returnFocus = toggleTools.parentElement!.contains(document.activeElement);
-  tools(false);
-  if (returnFocus) toggleTools.focus({ preventScroll: true });
-});
-for (const anchor of document.querySelectorAll<HTMLAnchorElement>(".privacy-link")) {
-  anchor.onclick = event => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+const album = passport(
+  sheet,
+  modal,
+  reduced,
+  (body) => api("passport", body),
+  () => {
+    if (wideLayout() || el("tools").hidden) return;
+    const returnFocus = toggleTools.parentElement!.contains(
+      document.activeElement,
+    );
+    tools(false);
+    if (returnFocus) toggleTools.focus({ preventScroll: true });
+  },
+);
+for (const anchor of document.querySelectorAll<HTMLAnchorElement>(
+  ".privacy-link",
+)) {
+  anchor.onclick = (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return;
     event.preventDefault();
     show("privacy");
   };
@@ -203,40 +227,61 @@ click("copy", async () => {
 });
 let eraseAfter = 0;
 function updatePermissionNotice() {
-  const date = eraseAfter && new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium", timeStyle: "short",
-  }).format(eraseAfter);
-  const message = date ? t("Vuelve a conectar Spotify antes del {date} para conservar tu biblioteca, tus correcciones y tus pasaportes. Después se borrarán.", { date }) : "";
+  const date =
+    eraseAfter &&
+    new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(eraseAfter);
+  const message = date
+    ? t(
+        "Vuelve a conectar Spotify antes del {date} para conservar tu biblioteca, tus correcciones y tus pasaportes. Después se borrarán.",
+        { date },
+      )
+    : "";
   for (const id of ["reconnect-deadline", "settings-deadline"]) {
     const note = el(id);
     note.hidden = !message;
     note.textContent = message;
   }
   for (const id of ["connect", "link"])
-    el(id).textContent = date ? t("Volver a conectar Spotify") : t("Conectar Spotify");
+    el(id).textContent = date
+      ? t("Volver a conectar Spotify")
+      : t("Conectar Spotify");
 }
 const disconnect = el("disconnect") as HTMLFormElement;
 const eraseButton = disconnect.querySelector("button")!;
 const eraseError = el("disconnect-error");
-disconnect.onsubmit = event => {
+disconnect.onsubmit = (event) => {
   event.preventDefault();
   if (eraseButton.disabled) return;
   eraseError.hidden = true;
   modal.confirm(
     connected ? "¿Desconectar Spotify?" : "¿Borrar los datos de este perfil?",
-    t("Se borrarán la biblioteca, las correcciones, los ajustes por canción y los pasaportes de este perfil en todos tus dispositivos. No se puede deshacer. Si solo quieres salir de este dispositivo, elige Cerrar sesión."),
+    t(
+      "Se borrarán la biblioteca, las correcciones, los ajustes por canción y los pasaportes de este perfil en todos tus dispositivos. No se puede deshacer. Si solo quieres salir de este dispositivo, elige Cerrar sesión.",
+    ),
     connected ? "Desconectar y borrar" : "Borrar datos",
     async () => {
       if (eraseButton.disabled) return;
       eraseButton.disabled = true;
       modal.busy(true);
       try {
-        const result = await api("disconnect", { confirm: "erase-profile" }, undefined, false);
-        if (!Number.isSafeInteger(result?.epoch)) throw new Error("Missing confirmation");
+        const result = await api(
+          "disconnect",
+          { confirm: "erase-profile" },
+          undefined,
+          false,
+        );
+        if (!Number.isSafeInteger(result?.epoch))
+          throw new Error("Missing confirmation");
         profileCleared(result.epoch);
       } catch {
         eraseError.hidden = false;
-        modal.label("disconnect-error", "No se pudo completar el borrado. Vuelve a intentarlo.");
+        modal.label(
+          "disconnect-error",
+          "No se pudo completar el borrado. Vuelve a intentarlo.",
+        );
         eraseError.scrollIntoView?.({ block: "nearest" });
       } finally {
         modal.busy(false);
@@ -245,14 +290,15 @@ disconnect.onsubmit = event => {
     },
   );
 };
-for (const id of ["link", "connect"]) click(id, () => {
-  if (eraseAfter) return (el("reconnect-form") as HTMLFormElement).requestSubmit();
-  if (!guest) return show("setup");
-  // The Worker supplies the public Client ID for the second listener.
-  const client = input("client");
-  client.disabled = true;
-  client.form!.requestSubmit();
-});
+for (const id of ["link", "connect"])
+  click(id, () => {
+    if (eraseAfter)
+      return (el("reconnect-form") as HTMLFormElement).requestSubmit();
+    if (!guest) return show("setup");
+    const client = input("client");
+    client.disabled = true;
+    client.form!.requestSubmit();
+  });
 function updateSeasonPicker() {
   seasonPicker.value = seasonOverride ?? "";
   el("season-note").textContent =
@@ -269,15 +315,28 @@ function rebuildClock(title: string, duration?: number) {
 }
 function scheduleAccents(source?: readonly Line[]) {
   accentsScheduled = !!source?.length;
-  accents.schedule(source, seasonOverride ? undefined : seasons.pulses, wordClock);
+  accents.schedule(
+    source,
+    seasonOverride ? undefined : seasons.pulses,
+    wordClock,
+  );
 }
 function refreshSeasonPulses(previous: Season | null) {
-  if (!track || !accentsScheduled || !seasons.pulses || !!previous === !!seasonOverride)
+  if (
+    !track ||
+    !accentsScheduled ||
+    !seasons.pulses ||
+    !!previous === !!seasonOverride
+  )
     return;
   wordEffects.reset();
   scheduleAccents(rows);
   for (const i of seasons.pulses.keys())
-    accents.prepare(lines.children[i], rows[i], rows[i + 1]?.ms ?? track.duration);
+    accents.prepare(
+      lines.children[i],
+      rows[i],
+      rows[i + 1]?.ms ?? track.duration,
+    );
 }
 async function changeSeason(song: Song) {
   if (song.id !== onlineSong()?.id) {
@@ -318,7 +377,9 @@ function refreshSettings() {
   const mark = el("mark-instrumental") as HTMLButtonElement;
   const instrumental = noLyrics;
   mark.hidden = !song;
-  mark.textContent = instrumental ? t("Quitar la marca «Sin letra»") : t("Marcar como «Sin letra»");
+  mark.textContent = instrumental
+    ? t("Quitar la marca «Sin letra»")
+    : t("Marcar como «Sin letra»");
   if (instrumental) mark.setAttribute("aria-describedby", "scene-detail");
   else mark.removeAttribute("aria-describedby");
   mark.onclick = () => {
@@ -329,12 +390,12 @@ function refreshSettings() {
   el("timing").hidden = !timed || manual;
   el("back").hidden = !manual;
   el("connect").hidden = connected;
-  eraseButton.textContent = connected ? t("Desconectar Spotify") : t("Borrar datos de este perfil");
+  eraseButton.textContent = connected
+    ? t("Desconectar Spotify")
+    : t("Borrar datos de este perfil");
   disconnect.toggleAttribute("data-recovery", !connected);
   el("edit").hidden = !furigana || !lines.querySelector("ruby:not(.phonetic)");
 }
-// Re-label the mounted controls in place. Changing language must not seek,
-// restart the scene or run any song, translation or lyric lookup again.
 function refreshLanguage() {
   updatePermissionNotice();
   tools(!el("tools").hidden);
@@ -349,12 +410,17 @@ function refreshLanguage() {
   if (shown) {
     label(estimatedLabel);
     bookmark(savedEntry);
-    scroller.setAttribute("aria-label", lines.inert ? t("Mostrar la letra") : t("Letra"));
+    scroller.setAttribute(
+      "aria-label",
+      lines.inert ? t("Mostrar la letra") : t("Letra"),
+    );
   } else if (noLyrics) scroller.setAttribute("aria-label", t("Instrumental"));
   else if (landscape) scroller.setAttribute("aria-label", t("Buscando letra"));
   relabelEmpty?.();
   if (!el("initial").hidden && (failures || denied))
-    el("initial").textContent = denied ? inviteError() : t("No se pudo consultar Spotify. Reintentando…");
+    el("initial").textContent = denied
+      ? inviteError()
+      : t("No se pudo consultar Spotify. Reintentando…");
   if (modal.active() === "prefs") refreshSettings();
   if (input("kana").validity.customError)
     input("kana").setCustomValidity(t("Usa hiragana"));
@@ -377,7 +443,11 @@ for (const [id, value] of Object.entries({ minus: -100, plus: 100, offset: 0 }))
     setOffset(value ? offset + value : 0);
     preferences.edit(track.id, { offset });
   });
-function preferencesChanged(target: string, state: LyricPreferences, prior: LyricPreferences) {
+function preferencesChanged(
+  target: string,
+  state: LyricPreferences,
+  prior: LyricPreferences,
+) {
   if (target === "display") {
     if (state.furigana !== undefined && state.furigana !== furigana) {
       furigana = state.furigana;
@@ -395,7 +465,6 @@ function preferencesChanged(target: string, state: LyricPreferences, prior: Lyri
   const song = onlineSong();
   if (!song || song.id !== target) return;
   setOffset(state.offset ?? 0);
-  // The next playback sample retries a deferred change after an editor closes.
   if (different) {
     choiceChanged = true;
     if (stateRequest !== lookup && !deferSync() && !document.hidden)
@@ -433,18 +502,17 @@ function applyKatakana(enabled: boolean) {
       node.replaceWith(node.firstChild!);
     });
     lines.classList.remove("katakana");
-    // A long ruby can cover more than one measured syllable. Restore the
-    // original boundaries as soon as the phonetic reading is removed.
     if (timed && track)
       rows.forEach((line, i) =>
-        accents.prepare(lines.children[i], line, rows[i + 1]?.ms ?? track!.duration),
+        accents.prepare(
+          lines.children[i],
+          line,
+          rows[i + 1]?.ms ?? track!.duration,
+        ),
       );
     center();
   }
 }
-// An LRC separator after a timestamp is not part of the left margin.
-// Trim only the rendered text so saved lyrics and kanji correction keys
-// keep their original whitespace and token indices.
 function trimVerseEdges(node: Element) {
   node.normalize();
   const first = node.firstChild;
@@ -502,13 +570,19 @@ function endReadingEdit() {
   if (lyricView === "scenery" && !manual) applyLyricView();
 }
 function readingId() {
-  return String(onlineSong()?.id || savedEntry?.target || savedEntry?.id ||
-    (shown as Entry | undefined)?.target || track?.id || "");
+  return String(
+    onlineSong()?.id ||
+      savedEntry?.target ||
+      savedEntry?.id ||
+      (shown as Entry | undefined)?.target ||
+      track?.id ||
+      "",
+  );
 }
 const corrections = readingSync(
   localStorage,
-  request => api("readings", request),
-  target => {
+  (request) => api("readings", request),
+  (target) => {
     if (target !== readingId() || !parts) return;
     draw(true);
   },
@@ -516,14 +590,13 @@ const corrections = readingSync(
 );
 function draw(nativeChanged = false) {
   if (!parts && !phonetics) return;
-  const anchor = timed && following ? waiting ?? lines.children[current] : undefined;
+  const anchor =
+    timed && following ? (waiting ?? lines.children[current]) : undefined;
   const top = anchor?.getBoundingClientRect().top;
   wordEffects.reset();
   const fixes = corrections.get(readingId());
   if (nativeChanged) {
     displayReadings = correctedReadings(rows, parts, fixes);
-    // A successful refinement rebuilds the schedule itself. Otherwise keep
-    // the same eligibility decision as the original lyric render.
     const retimed = refine();
     if (timed && track && !retimed && !pendingTiming)
       stageTiming(rows, () => refreshPhrasing(accentsScheduled), shown?.timing);
@@ -625,8 +698,6 @@ function draw(nativeChanged = false) {
       accents.refresh(node, rows[i], rows[i + 1]?.ms ?? track!.duration);
     if (cue) node.append(cue);
   }
-  // Adding ruby above the active row may wrap earlier verses. Preserve the
-  // visible baseline instead of interrupting an in-progress scroll to center.
   if (anchor && top !== undefined && anchor.isConnected) {
     const delta = anchor.getBoundingClientRect().top - top;
     if (delta) scroller.scrollTop += delta;
@@ -691,18 +762,28 @@ function follow(value: boolean) {
 for (const type of ["touchmove", "wheel"])
   scroller.addEventListener(type, () => follow(false), { passive: true });
 click("follow", () => follow(true));
-// WebKit can leave the document scrolled by the status-bar height after
-// rotation. Restore only the outer page, never the user's scroll in #scroll.
 const playerHost = el("player").parentElement!;
-const iosApp = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const iosApp =
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
 let rotationTimer = 0;
 function fitPlayer() {
   const viewport = window.visualViewport;
-  if (document.hidden || sheet.open || !viewport || viewport.height <= 0 ||
-      viewport.scale !== 1 || document.activeElement?.matches(
-        "input:not([type=range],[type=checkbox]), textarea, select, [contenteditable=true]",
-      )) return;
-  if (iosApp && !el("player").hidden && (window.scrollY || document.scrollingElement?.scrollTop))
+  if (
+    document.hidden ||
+    sheet.open ||
+    !viewport ||
+    viewport.height <= 0 ||
+    viewport.scale !== 1 ||
+    document.activeElement?.matches(
+      "input:not([type=range],[type=checkbox]), textarea, select, [contenteditable=true]",
+    )
+  )
+    return;
+  if (
+    iosApp &&
+    !el("player").hidden &&
+    (window.scrollY || document.scrollingElement?.scrollTop)
+  )
     window.scrollTo({ top: 0, behavior: "instant" });
   if (!landscapePhone.matches) return;
   const height = viewport.height + "px";
@@ -714,7 +795,6 @@ function resumePlayer() {
   if (!landscapePhone.matches && !iosApp) return;
   fitPlayer();
   requestAnimationFrame(fitPlayer);
-  // iOS can finish the orientation animation after the final resize event.
   if (iosApp) {
     window.clearTimeout(rotationTimer);
     rotationTimer = window.setTimeout(fitPlayer, 350);
@@ -783,15 +863,22 @@ function viewButton() {
   const button = el("lyric-view");
   button.hidden = !wideLayout() || !shown || manual;
   if (button.hidden) return;
-  button.title = lyricView === "both" ? t("Ocultar el fondo")
-    : lyricView === "plain" ? t("Ver solo el paisaje") : t("Volver a la letra");
+  button.title =
+    lyricView === "both"
+      ? t("Ocultar el fondo")
+      : lyricView === "plain"
+        ? t("Ver solo el paisaje")
+        : t("Volver a la letra");
   button.setAttribute("aria-label", button.title);
   button.dataset.view = lyricView;
 }
 function applyLyricView() {
   wordEffects.reset();
   viewButton();
-  const view = lyricView === "scenery" && lines.classList.contains("editing") ? "both" : lyricView;
+  const view =
+    lyricView === "scenery" && lines.classList.contains("editing")
+      ? "both"
+      : lyricView;
   const scenery = view === "scenery";
   if (view === "plain") album.dismiss();
   landscape?.lyrics(view);
@@ -799,25 +886,36 @@ function applyLyricView() {
   verseFocus.sync();
   el("source").hidden = scenery;
   scroller.setAttribute("role", scenery ? "button" : "region");
-  scroller.setAttribute("aria-label", scenery ? t("Mostrar la letra") : t("Letra"));
+  scroller.setAttribute(
+    "aria-label",
+    scenery ? t("Mostrar la letra") : t("Letra"),
+  );
   if (scenery && !following) follow(true);
 }
 function cycleView() {
   lyricView =
     lyricView === "both" ? "plain" : lyricView === "plain" ? "scenery" : "both";
-  // Keep older on/off preferences. A train-only view is independent of
-  // whether the recording itself is marked as instrumental.
-  localStorage.setItem(profileKey("lyric-background"),
-    lyricView === "plain" ? "off" : lyricView === "scenery" ? "scenery" : "on");
+  localStorage.setItem(
+    profileKey("lyric-background"),
+    lyricView === "plain" ? "off" : lyricView === "scenery" ? "scenery" : "on",
+  );
   applyLyricView();
   paint(true);
 }
 function canCycleView() {
-  return !!landscape && !!shown && !manual && !sheet.open &&
-    performance.now() >= ignoreTapUntil && !lines.classList.contains("editing");
+  return (
+    !!landscape &&
+    !!shown &&
+    !manual &&
+    !sheet.open &&
+    performance.now() >= ignoreTapUntil &&
+    !lines.classList.contains("editing")
+  );
 }
 lyricTap(scroller, canCycleView, cycleView);
-click("lyric-view", () => { if (canCycleView()) cycleView(); });
+click("lyric-view", () => {
+  if (canCycleView()) cycleView();
+});
 scroller.addEventListener("keydown", (e) => {
   if (lines.inert && e.target === scroller && e.key === "Enter") {
     e.preventDefault();
@@ -832,7 +930,9 @@ type Refinement = {
 };
 let refining: Refinement | undefined;
 function spoken(lines: Segment[][]) {
-  return lines.map(segments => segments.map(s => s.reading ?? s.text).join(""));
+  return lines.map((segments) =>
+    segments.map((s) => s.reading ?? s.text).join(""),
+  );
 }
 let estimatedLabel = false;
 function label(estimated: boolean) {
@@ -841,14 +941,23 @@ function label(estimated: boolean) {
     sourceLabel(sourceName === "Estimada" ? "Personal" : sourceName) +
     (timed ? " · " + (estimated ? t("Aproximada") : t("Sincronizada")) : "");
 }
-// Stage late data against the occurrence the listener is already seeing.
-// Only the latest result is kept and there is no timer to outlive the song.
-let pendingTiming: (NonNullable<ReturnType<typeof timingHandoff>> & {
-  apply: () => void;
-}) | undefined;
+let pendingTiming:
+  | (NonNullable<ReturnType<typeof timingHandoff>> & {
+      apply: () => void;
+    })
+  | undefined;
 function stageTiming(next: Line[], apply: () => void, timing?: Timing) {
-  const handoff = scrubAt !== null ? undefined :
-    timingHandoff(rows, next, current, position() + offset, shown?.timing, timing);
+  const handoff =
+    scrubAt !== null
+      ? undefined
+      : timingHandoff(
+          rows,
+          next,
+          current,
+          position() + offset,
+          shown?.timing,
+          timing,
+        );
   pendingTiming = handoff ? { ...handoff, apply } : undefined;
   if (!handoff) apply();
 }
@@ -867,22 +976,25 @@ function refreshPhrasing(enabled: boolean) {
   rebuildClock(track.title, track.duration);
   scheduleAccents(enabled ? rows : undefined);
   rows.forEach((line, i) => {
-    accents.prepare(lines.children[i], line, rows[i + 1]?.ms ?? track!.duration);
+    accents.prepare(
+      lines.children[i],
+      line,
+      rows[i + 1]?.ms ?? track!.duration,
+    );
   });
 }
-// Extra instrumental markers and repeated lyrics belong to the same song.
-// Insert those paragraphs without restarting the ride, cancelling a drag,
-// or losing the dictionary output already on screen.
 function reshape(next: Line[], timing: Timing) {
   const targets = lyricTargets(rows, next, shown?.timing, timing);
   const indices = new Map<number, number>();
-  targets.forEach((ms, i) => { if (ms !== undefined) indices.set(ms, i); });
+  targets.forEach((ms, i) => {
+    if (ms !== undefined) indices.set(ms, i);
+  });
   const oldNodes = Array.from(lines.children);
   const previous = lines.children[current];
   const top = previous?.getBoundingClientRect().top;
   const byText = new Map(rows.map((row, i) => [row.text, i]));
-  const remap = (readings?: Segment[][]) => readings &&
-    next.map(row => readings[byText.get(row.text) ?? -1] ?? []);
+  const remap = (readings?: Segment[][]) =>
+    readings && next.map((row) => readings[byText.get(row.text) ?? -1] ?? []);
   ++revision;
   parts = remap(parts);
   displayReadings = remap(displayReadings);
@@ -894,7 +1006,8 @@ function reshape(next: Line[], timing: Timing) {
   rows = next.map((line, i) => {
     const old = indices.get(line.ms);
     const node = old === undefined ? verseNode(line) : oldNodes[old];
-    if (lines.children[i] !== node) lines.insertBefore(node, lines.children[i] ?? null);
+    if (lines.children[i] !== node)
+      lines.insertBefore(node, lines.children[i] ?? null);
     return old === undefined ? line : before[old];
   });
   while (lines.children.length > rows.length) lines.lastElementChild!.remove();
@@ -905,31 +1018,38 @@ function reshape(next: Line[], timing: Timing) {
     scroller.scrollTop += previous.getBoundingClientRect().top - top;
 }
 function retime(p: Plan, anchors?: Line[], measured?: Lyrics) {
-  stageTiming(p.rows, () => {
-    if (!track) return;
-    const changed = rows.length !== p.rows.length || rows.some((l, i) => l.text !== p.rows[i].text);
-    if (changed && measured?.timing) reshape(p.rows, measured.timing);
-    if (measured) shown = measured;
-    // Keep the original nodes and the objects captured by tap-to-seek.
-    p.rows.forEach(({ ms, marks, estimated }, i) => {
-      Object.assign(rows[i], { ms, marks, estimated });
-    });
-    refreshPhrasing(!!p.matched);
-    breaks.schedule(rows, track.duration, p.estimated, anchors);
-    if (changed) {
-      draw();
-      if (!parts && furigana && typeof Worker !== "undefined") annotate();
-      if (!phonetics && katakana) readKatakana();
-      verseFocus.sync();
-    }
-    label(p.estimated);
-  }, measured?.timing);
+  stageTiming(
+    p.rows,
+    () => {
+      if (!track) return;
+      const changed =
+        rows.length !== p.rows.length ||
+        rows.some((l, i) => l.text !== p.rows[i].text);
+      if (changed && measured?.timing) reshape(p.rows, measured.timing);
+      if (measured) shown = measured;
+      p.rows.forEach(({ ms, marks, estimated }, i) => {
+        Object.assign(rows[i], { ms, marks, estimated });
+      });
+      refreshPhrasing(!!p.matched);
+      breaks.schedule(rows, track.duration, p.estimated, anchors);
+      if (changed) {
+        draw();
+        if (!parts && furigana && typeof Worker !== "undefined") annotate();
+        if (!phonetics && katakana) readKatakana();
+        verseFocus.sync();
+      }
+      label(p.estimated);
+    },
+    measured?.timing,
+  );
 }
 function refine() {
   if (!track || !refining || manual) return;
   const p = plan(refining.raw, track.duration, refining.reference, {
     ...track,
-    readings: displayReadings ? spoken(displayReadings) : rows.map((l) => l.text),
+    readings: displayReadings
+      ? spoken(displayReadings)
+      : rows.map((l) => l.text),
     referenceReadings: refining.referenceReadings,
   });
   if (
@@ -977,17 +1097,40 @@ async function findReferences(
   return results;
 }
 let alignmentTimer = 0;
-function measuredTiming(song: Song, data: Lyrics, source: string, timing: Timing) {
-  const p = plan(originalText(data, source), song.duration, "", { ...song, timing });
-  // A new measurement may supply only onsets. Retain any close, compatible
-  // word marks, but always prefer explicit marks in the new measurement.
-  if (!timing.rests.length && !timing.reprises?.length && p.rows.length === rows.length)
+function measuredTiming(
+  song: Song,
+  data: Lyrics,
+  source: string,
+  timing: Timing,
+) {
+  const p = plan(originalText(data, source), song.duration, "", {
+    ...song,
+    timing,
+  });
+  if (
+    !timing.rests.length &&
+    !timing.reprises?.length &&
+    p.rows.length === rows.length
+  )
     p.rows.forEach((line, i) => {
       const old = rows[i];
-      if (line.marks || !old.marks || old.text !== line.text || Math.abs(old.ms - line.ms) > 500)
+      if (
+        line.marks ||
+        !old.marks ||
+        old.text !== line.text ||
+        Math.abs(old.ms - line.ms) > 500
+      )
         return;
       const marks = remapMarks(old, line);
-      if (marks && validMarks(marks, line.ms, line.text.length, p.rows[i + 1]?.ms ?? song.duration))
+      if (
+        marks &&
+        validMarks(
+          marks,
+          line.ms,
+          line.text.length,
+          p.rows[i + 1]?.ms ?? song.duration,
+        )
+      )
         line.marks = marks;
     });
   refining = undefined;
@@ -1030,28 +1173,34 @@ function cloudTiming(song: Song, data: Lyrics, source: string) {
           () => void check(result.pending, attempt + 1),
           Math.min(8000, 1800 + attempt * 750),
         );
-    } catch {
-      // Offline, older server or no matching reference. Keep the current plan.
-    }
+    } catch {}
   }
   void check();
 }
-async function improveTiming(song: Song, data: Lyrics, source: string, anchored: boolean) {
+async function improveTiming(
+  song: Song,
+  data: Lyrics,
+  source: string,
+  anchored: boolean,
+) {
   const pending = refining;
   if (!pending || rows.length < 2) return;
   const token = revision;
-  if (source === "Personal" || source === "Estimada" || (data as Entry).target === song.id) {
+  if (
+    source === "Personal" ||
+    source === "Estimada" ||
+    (data as Entry).target === song.id
+  ) {
     let reference = bestReference(song, suggestions, pending.raw);
     if (!reference) {
       const results = await findReferences(song, token);
-      if (token !== revision || song.id !== track?.id || pending !== refining) return;
+      if (token !== revision || song.id !== track?.id || pending !== refining)
+        return;
       suggestions = results;
       reference = bestReference(song, results, pending.raw);
     }
     if (reference) useReference(reference);
   }
-  // Complete local matches need no extra job. Never let a replacement
-  // clock overwrite even a single timestamp supplied by the listener.
   if (!anchored && pending === refining && !manual && token === revision)
     cloudTiming(song, data, source);
 }
@@ -1078,8 +1227,7 @@ function verseNode(line: Line) {
       }
     };
   }
-  if (/[\u3040-\u30ff]/u.test(line.text) || hasKanji(line.text))
-    p.lang = "ja";
+  if (/[\u3040-\u30ff]/u.test(line.text) || hasKanji(line.text)) p.lang = "ja";
   return p;
 }
 function render(data: Lyrics, source = "LRCLIB") {
@@ -1115,7 +1263,9 @@ function render(data: Lyrics, source = "LRCLIB") {
     refining = { raw, reference: "", matched: aligned.matched };
   }
   lines.classList.toggle("synced", timed);
-  scheduleAccents(timed && !legacyEstimate && aligned?.matched !== 0 ? rows : undefined);
+  scheduleAccents(
+    timed && !legacyEstimate && aligned?.matched !== 0 ? rows : undefined,
+  );
   for (const [index, line] of rows.entries()) {
     const p = verseNode(line);
     lines.append(p);
@@ -1152,7 +1302,6 @@ async function api(
     cache: "no-store",
   });
   if (r.status === 401) location.replace("/");
-  // Only retry reads and absolute set/unset operations, never a new library insert.
   if (
     retry &&
     (path === "song" || path === "instrumental" || path === "season") &&
@@ -1220,10 +1369,11 @@ async function load(song: Song, refresh = false, initial?: TrackState) {
       preferences.receive(song.id, state.lyricPreferences);
     if (stateRequest === id) stateRequest = -1;
     if (state?.readings) corrections.receive(song.id, state.readings);
-    // A pending read must not replace an edit, a newer local save or a different track.
     if (
       refresh &&
-      (!state || deferSync() || (!choiceChanged && (state.trackRevision ?? -1) <= trackRevision))
+      (!state ||
+        deferSync() ||
+        (!choiceChanged && (state.trackRevision ?? -1) <= trackRevision))
     )
       return;
     choiceChanged = false;
@@ -1233,23 +1383,33 @@ async function load(song: Song, refresh = false, initial?: TrackState) {
       return showInstrumental(song, "personal", state.season);
     const choice = preferences.get(song.id).choice;
     const hit = cache.get(song.id);
-    // A manual search can select a recording that a title search never returns.
-    // Prefer its exact id, keeping any saved version as a fallback.
     if (choice) {
       if (hit?.trackRevision === trackRevision && Number(hit.id) === choice)
         return render(hit, hit.source);
-      const matches: Lyrics[] = await api("lyrics", { id: choice }).catch(() => []);
+      const matches: Lyrics[] = await api("lyrics", { id: choice }).catch(
+        () => [],
+      );
       if (id !== lookup) return;
-      const exact = matches.find(x => Number(x.id) === choice && !x.instrumental);
+      const exact = matches.find(
+        (x) => Number(x.id) === choice && !x.instrumental,
+      );
       if (exact) return render(exact);
     }
     const saved = state?.saved;
     if (saved) {
-      // A background measurement increments the library revision even when
-      // the user hasn't changed a single word. Treat that as a clock update.
-      if (refresh && timed && shown?.id === saved.id && saved.source === sourceName &&
-          originalText(saved, saved.source) === originalText(shown, sourceName) &&
-          saved.timing && validTiming(saved.timing, shown.timing?.starts.length ?? rows.length, song.duration))
+      if (
+        refresh &&
+        timed &&
+        shown?.id === saved.id &&
+        saved.source === sourceName &&
+        originalText(saved, saved.source) === originalText(shown, sourceName) &&
+        saved.timing &&
+        validTiming(
+          saved.timing,
+          shown.timing?.starts.length ?? rows.length,
+          song.duration,
+        )
+      )
         measuredTiming(song, saved, saved.source, saved.timing);
       else render(saved, saved.source);
       bookmark(saved);
@@ -1320,7 +1480,10 @@ function showCover(song: Song) {
   function display(url: string) {
     cover.src = url;
     if (desktop.matches)
-      link.style.setProperty("--cover", "url(" + JSON.stringify(cover.src) + ")");
+      link.style.setProperty(
+        "--cover",
+        "url(" + JSON.stringify(cover.src) + ")",
+      );
   }
   if (wideLayout()) {
     cover.onerror = () => {
@@ -1330,9 +1493,10 @@ function showCover(song: Song) {
   }
   display(large || song.image);
 }
-// Keep the active verse centered as the phone's lyric area changes size.
-const lyricSize = typeof ResizeObserver !== "undefined"
-  ? new ResizeObserver(() => center()) : undefined;
+const lyricSize =
+  typeof ResizeObserver !== "undefined"
+    ? new ResizeObserver(() => center())
+    : undefined;
 if (iosApp) lyricSize?.observe(scroller);
 function layout() {
   const wide = wideLayout();
@@ -1349,7 +1513,8 @@ function layout() {
   wordEffects.reset();
   if (landscapePhone.matches || iosApp) lyricSize?.observe(scroller);
   else lyricSize?.disconnect();
-  if (!landscapePhone.matches) playerHost.style.removeProperty("--visible-height");
+  if (!landscapePhone.matches)
+    playerHost.style.removeProperty("--visible-height");
   resumePlayer();
   center();
 }
@@ -1370,7 +1535,7 @@ function present(song: Song) {
   scrubber.update(position());
   el("duration").innerText = manual ? "" : formatTime(song.duration);
   el("elapsed").innerText = "";
-  setOffset(manual ? 0 : preferences.get(song.id).offset ?? 0);
+  setOffset(manual ? 0 : (preferences.get(song.id).offset ?? 0));
 }
 function home() {
   album.leave();
@@ -1399,9 +1564,9 @@ function openSearch() {
   if (suggestions.length && !manual) listResults(suggestions, track?.id);
   else if (track && !manual && preferences.get(track.id).choice) {
     const song = track;
-    void findReferences(song, revision).then(results => {
+    void findReferences(song, revision).then((results) => {
       if (id !== searchID || song.id !== onlineSong()?.id) return;
-      suggestions = results.filter(x => !x.instrumental);
+      suggestions = results.filter((x) => !x.instrumental);
       if (modal.active() === "search") listResults(suggestions, song.id);
     });
   }
@@ -1442,7 +1607,10 @@ el("find").onsubmit = async (e) => {
     listResults(all, forTrack);
   } catch {
     if (searchID === id)
-      modal.label("matches", "No se pudo buscar la letra. Vuelve a intentarlo.");
+      modal.label(
+        "matches",
+        "No se pudo buscar la letra. Vuelve a intentarlo.",
+      );
   }
 };
 input("file").onchange = async () => {
@@ -1479,8 +1647,11 @@ function onlineSong() {
 }
 const youtubeMetadata = "[re:Yomi YouTube]\n";
 function editable(data: Lyrics, source: string) {
-  const raw = (source === "Personal" && data.plain) || originalText(data, source);
-  return raw.startsWith(youtubeMetadata) ? raw.slice(youtubeMetadata.length) : raw;
+  const raw =
+    (source === "Personal" && data.plain) || originalText(data, source);
+  return raw.startsWith(youtubeMetadata)
+    ? raw.slice(youtubeMetadata.length)
+    : raw;
 }
 function showEntry(
   text = "",
@@ -1505,14 +1676,17 @@ function showEntry(
     el("entry").querySelector("h2")!,
     existing ? "Editar letra" : compact ? "Añadir letra" : "Nueva letra",
   );
-  const selectedReference = song && sourceName !== "Estimada" && parseLrc(shown?.synced || "").length
-    ? shown?.synced : "";
-  // A paste may be the first time we have any text to compare. Avoid
-  // scoring the whole results list on each keystroke in a long song.
+  const selectedReference =
+    song && sourceName !== "Estimada" && parseLrc(shown?.synced || "").length
+      ? shown?.synced
+      : "";
   const referenceFor = (raw: string) => {
     if (!song) return "";
-    if (selectedReference && (sourceName === "Personal" ||
-        Number(shown?.id) === preferences.get(song.id).choice))
+    if (
+      selectedReference &&
+      (sourceName === "Personal" ||
+        Number(shown?.id) === preferences.get(song.id).choice)
+    )
       return selectedReference;
     return bestReference(song, suggestions, raw) || selectedReference || "";
   };
@@ -1531,8 +1705,6 @@ function showEntry(
   const auto = input("auto");
   auto.checked = existing?.source !== "Texto libre";
   let pasted = "";
-  // The editable preview contains provisional timestamps. Keep the original
-  // caption anchors separate so a later match can improve the other verses.
   let transcript: ReturnType<typeof transcriptImport> = null;
   let fromYouTube = !!existing?.plain?.startsWith(youtubeMetadata);
   function sourceText() {
@@ -1540,7 +1712,9 @@ function showEntry(
       const anchored = transcriptEdits(transcript, body.value);
       if (anchored) return youtubeMetadata + anchored;
     }
-    return fromYouTube && parseLrc(body.value).length ? youtubeMetadata + body.value : body.value;
+    return fromYouTube && parseLrc(body.value).length
+      ? youtubeMetadata + body.value
+      : body.value;
   }
   el("transcript").hidden = true;
   function adaptPaste() {
@@ -1552,7 +1726,9 @@ function showEntry(
     transcript = converted;
     modal.label(
       "transcript-status",
-      converted.anchors === 1 ? "1 marca de tiempo" : "{count} marcas de tiempo",
+      converted.anchors === 1
+        ? "1 marca de tiempo"
+        : "{count} marcas de tiempo",
       { count: converted.anchors },
     );
     el("transcript").hidden = false;
@@ -1579,7 +1755,10 @@ function showEntry(
   const preview = () => {
     const enabled =
       !!song && input("bind").checked && !!input("body").value.trim();
-    modal.label("submit", compact && input("bind").checked ? "Guardar y usar" : "Guardar");
+    modal.label(
+      "submit",
+      compact && input("bind").checked ? "Guardar y usar" : "Guardar",
+    );
     el("sync-options").hidden = !enabled;
     if (!enabled) return;
     const body = input("body").value;
@@ -1601,7 +1780,8 @@ function showEntry(
             : !p.estimated
               ? "Tiempos de la letra"
               : p.matched
-                ? p.matched === 1 ? "1 verso coincide · resto aproximado"
+                ? p.matched === 1
+                  ? "1 verso coincide · resto aproximado"
                   : "{count} versos coinciden · resto aproximado"
                 : "Tiempos aproximados",
       { count: p.matched },
@@ -1645,7 +1825,10 @@ function showEntry(
     marks = [];
     function cue() {
       const n = marks.length;
-      modal.label("count", "{count} de {total}", { count: n, total: verses.length });
+      modal.label("count", "{count} de {total}", {
+        count: n,
+        total: verses.length,
+      });
       el("last").textContent = verses[n - 1] || "";
       if (verses[n]) {
         modal.bind(el("next"));
@@ -1706,21 +1889,37 @@ function showEntry(
     const bind = song && input("bind").checked;
     const raw = auto.checked ? sourceText() : body.value;
     if (/^https?:\/\/\S+$/i.test(raw.trim())) {
-      modal.label("save-error", "Has pegado un enlace. Copia el texto de la letra y vuelve a pegarlo.");
+      modal.label(
+        "save-error",
+        "Has pegado un enlace. Copia el texto de la letra y vuelve a pegarlo.",
+      );
       return;
     }
     const sync =
-      bind && auto.checked ? plan(raw, song.duration, referenceFor(raw), song) : null;
+      bind && auto.checked
+        ? plan(raw, song.duration, referenceFor(raw), song)
+        : null;
     const anchors = auto.checked ? parseLrc(raw) : [];
-    const detached = !bind && anchors.length > 0 && raw.split(/\r?\n/).some(
-      line => line.trim() && !/^\[[a-z]+:/i.test(line.trim()) && !parseLrc(line).length,
-    );
-    // A detached partial LRC still needs every verse for reading offline.
-    // Its generated clock is only a preview, never used for future alignment.
+    const detached =
+      !bind &&
+      anchors.length > 0 &&
+      raw
+        .split(/\r?\n/)
+        .some(
+          (line) =>
+            line.trim() &&
+            !/^\[[a-z]+:/i.test(line.trim()) &&
+            !parseLrc(line).length,
+        );
     const previewLrc = detached
       ? transcript?.estimated && raw.startsWith(youtubeMetadata)
         ? body.value
-        : encode(plan(raw, Math.max(existing?.duration ?? 0, anchors.at(-1)!.ms + 30000)).rows)
+        : encode(
+            plan(
+              raw,
+              Math.max(existing?.duration ?? 0, anchors.at(-1)!.ms + 30000),
+            ).rows,
+          )
       : "";
     const data = {
       id: existing?.id || "",
@@ -1772,7 +1971,10 @@ function showEntry(
       openSaved({ ...data, id, timing }, !!bind);
       toast(t("Letra guardada"));
     } catch {
-      modal.label("save-error", "No se pudo guardar la letra. Inténtalo de nuevo.");
+      modal.label(
+        "save-error",
+        "No se pudo guardar la letra. Inténtalo de nuevo.",
+      );
     } finally {
       input("submit").disabled = false;
       modal.busy(false);
@@ -1798,7 +2000,6 @@ function library() {
 let libraryRevision = -1,
   libraryRequest = 0,
   libraryTimer = 0;
-// A reader browsing unlinked lyrics may have no active Spotify poll.
 async function refreshLibrary() {
   clearTimeout(libraryTimer);
   const token = ++libraryRequest;
@@ -1817,7 +2018,10 @@ async function refreshLibrary() {
       ? (document.activeElement as HTMLElement).dataset.entry
       : undefined;
     const scroll = el("panels").scrollTop;
-    modal.label(out, entries.length ? undefined : "Aún no hay letras guardadas.");
+    modal.label(
+      out,
+      entries.length ? undefined : "Aún no hay letras guardadas.",
+    );
     for (const entry of entries) {
       const b = document.createElement("button"),
         small = document.createElement("small");
@@ -1825,9 +2029,10 @@ async function refreshLibrary() {
       b.dataset.entry = entry.id;
       b.textContent = entry.title;
       if (entry.artist) small.textContent = entry.artist;
-      else modal.bind(small, () => {
-        small.textContent = sourceLabel(entry.source);
-      });
+      else
+        modal.bind(small, () => {
+          small.textContent = sourceLabel(entry.source);
+        });
       b.append(small);
       b.onclick = async () => {
         try {
@@ -1945,8 +2150,6 @@ click("bookmark", async () => {
     toast(t("No se pudo guardar la letra"));
   }
 });
-// Only read on the explicit paste gesture. A native paste still works if
-// iOS denies access, the clipboard is empty or the API isn't available.
 async function pasteLyrics() {
   showEntry("", "", undefined, true);
   const page = modal.version(),
@@ -1954,9 +2157,7 @@ async function pasteLyrics() {
   let text = "";
   try {
     text = (await navigator.clipboard?.readText()) || "";
-  } catch {
-    // The user can paste using the iOS edit menu.
-  }
+  } catch {}
   if (page !== modal.version() || !body.isConnected || body.value) return;
   if (
     !text.trim() ||
@@ -1966,7 +2167,10 @@ async function pasteLyrics() {
     if (text.length > body.maxLength)
       modal.label("save-error", "La letra supera los 80 000 caracteres.");
     else if (text.trim())
-      modal.label("save-error", "Has copiado un enlace. Copia el texto de la letra.");
+      modal.label(
+        "save-error",
+        "Has copiado un enlace. Copia el texto de la letra.",
+      );
     modal.bind(body, () => {
       body.placeholder = t("Mantén pulsado aquí y elige Pegar");
     });
@@ -1989,7 +2193,6 @@ click("listen", () => {
   }
 });
 function webURL(query: string, keyword?: string) {
-  // Google's iOS association file excludes noiga=1 from universal links.
   const word =
     keyword ??
     (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(query)
@@ -2065,14 +2268,16 @@ async function setInstrumental(
 }
 function getLandscape() {
   return (landscape ??= journeyView(
-    scroller, reduced,
-    arrival => album.capture(arrival, manual ? undefined : track),
+    scroller,
+    reduced,
+    (arrival) => album.capture(arrival, manual ? undefined : track),
     scrubber,
   ));
 }
 function applySeason(ms: number) {
   const season =
-    seasonAt(seasons, lyricTime(ms), seasonOverride) ?? calendarSeason(new Date());
+    seasonAt(seasons, lyricTime(ms), seasonOverride) ??
+    calendarSeason(new Date());
   if (lines.dataset.season !== season) lines.dataset.season = season;
   return season;
 }
@@ -2100,27 +2305,25 @@ function showInstrumental(
   const detail = document.createElement("span");
   detail.id = "scene-detail";
   detail.hidden = true;
-  relabelEmpty = () => { detail.textContent = {
-    personal: t("Has marcado esta canción como instrumental."),
-    lrclib: t("LRCLIB identifica esta versión como instrumental."),
-    title: t("El título indica que es una versión instrumental."),
-  }[reason]; };
+  relabelEmpty = () => {
+    detail.textContent = {
+      personal: t("Has marcado esta canción como instrumental."),
+      lrclib: t("LRCLIB identifica esta versión como instrumental."),
+      title: t("El título indica que es una versión instrumental."),
+    }[reason];
+  };
   relabelEmpty();
   lines.append(detail);
   seasons.base = songSeason(song.title) ?? lyricSeason;
   const season = applySeason(position());
-  view.confirm(
-    song.id,
-    season,
-    async () => {
-      const result = await api(
-        "tempo",
-        { id: song.id },
-        AbortSignal.timeout(4200),
-      );
-      return result.bpm;
-    },
-  );
+  view.confirm(song.id, season, async () => {
+    const result = await api(
+      "tempo",
+      { id: song.id },
+      AbortSignal.timeout(4200),
+    );
+    return result.bpm;
+  });
   paint(true);
 }
 function missing() {
@@ -2160,11 +2363,18 @@ function missing() {
   relabelEmpty = () => {
     const returning = box.classList.contains("returning");
     el("source").innerText = t("Buscar letra");
-    lines.querySelector(".info")!.textContent = returning ? t("Añade la letra") : t("No hemos encontrado la letra");
-    web.textContent = returning ? t("Volver a buscar ↗") : t("Buscar en la web ↗");
+    lines.querySelector(".info")!.textContent = returning
+      ? t("Añade la letra")
+      : t("No hemos encontrado la letra");
+    web.textContent = returning
+      ? t("Volver a buscar ↗")
+      : t("Buscar en la web ↗");
     paste.textContent = t("Pegar letra");
-    help.textContent = returning ? t("Pega el texto y revísalo antes de guardarlo.") : t("Copia la letra de una página web y pégala aquí.");
-    const mark = box.querySelector(".mark-instrumental"), more = box.querySelector(".versions");
+    help.textContent = returning
+      ? t("Pega el texto y revísalo antes de guardarlo.")
+      : t("Copia la letra de una página web y pégala aquí.");
+    const mark = box.querySelector(".mark-instrumental"),
+      more = box.querySelector(".versions");
     if (mark) mark.textContent = t("Marcar como «Sin letra»");
     if (more) more.textContent = t("Ver otras versiones");
   };
@@ -2172,7 +2382,10 @@ function missing() {
 }
 function listResults(all: Lyrics[], forTrack?: string) {
   const out = el("matches");
-  modal.label(out, all.length ? undefined : "Sin resultados. Prueba solo con el título.");
+  modal.label(
+    out,
+    all.length ? undefined : "Sin resultados. Prueba solo con el título.",
+  );
   for (const item of all) {
     const b = document.createElement("button"),
       small = document.createElement("small");
@@ -2256,50 +2469,51 @@ function checkpoint() {
 }
 let controlling = false;
 let undoRemote: (() => void) | undefined;
-const live = playbackChannel<TrackState>((event) => {
-  if (event.type === "cleared") return profileCleared(event.epoch);
-  if (event.type === "permission") {
-    eraseAfter = event.eraseAfter;
-    connected = canControl = false;
-    updatePermissionNotice();
-    if (modal.active() === "prefs") refreshSettings();
-    if (!manual) void poll();
-    return;
-  }
-  if (event.type === "passport") {
-    album.receive(event);
-    return;
-  }
-  if (event.type === "readings") {
-    corrections.receive(event.target, event.state);
-    return;
-  }
-  if (event.type === "lyric-preferences") {
-    preferences.receive(event.target, event.state);
-    return;
-  }
-  if (manual || document.hidden || controlling) return;
-  if (event.type === "preview") {
-    if (track?.id !== event.id) return;
-    request?.abort();
-    request = undefined;
-    window.clearTimeout(pollTimer);
-    undoRemote = checkpoint();
-    preview(event);
-    // Recover even when the socket disconnects before the command finishes.
-    pollTimer = window.setTimeout(poll, 5500);
-    return;
-  }
-  if (event.type === "settled") {
-    if (!event.accepted) undoRemote?.();
-    undoRemote = undefined;
-    scheduleAfter(event.action, event.accepted);
-  } else if (event.type === "sample") void poll(event);
-}, (reconnected) => {
-  if (reconnected) preferences.flush();
-  // Catch a discovery or a read made between initial load and live delivery.
-  album.resume();
-});
+const live = playbackChannel<TrackState>(
+  (event) => {
+    if (event.type === "cleared") return profileCleared(event.epoch);
+    if (event.type === "permission") {
+      eraseAfter = event.eraseAfter;
+      connected = canControl = false;
+      updatePermissionNotice();
+      if (modal.active() === "prefs") refreshSettings();
+      if (!manual) void poll();
+      return;
+    }
+    if (event.type === "passport") {
+      album.receive(event);
+      return;
+    }
+    if (event.type === "readings") {
+      corrections.receive(event.target, event.state);
+      return;
+    }
+    if (event.type === "lyric-preferences") {
+      preferences.receive(event.target, event.state);
+      return;
+    }
+    if (manual || document.hidden || controlling) return;
+    if (event.type === "preview") {
+      if (track?.id !== event.id) return;
+      request?.abort();
+      request = undefined;
+      window.clearTimeout(pollTimer);
+      undoRemote = checkpoint();
+      preview(event);
+      pollTimer = window.setTimeout(poll, 5500);
+      return;
+    }
+    if (event.type === "settled") {
+      if (!event.accepted) undoRemote?.();
+      undoRemote = undefined;
+      scheduleAfter(event.action, event.accepted);
+    } else if (event.type === "sample") void poll(event);
+  },
+  (reconnected) => {
+    if (reconnected) preferences.flush();
+    album.resume();
+  },
+);
 function scheduleAfter(action: string, accepted: boolean) {
   window.clearTimeout(pollTimer);
   const skip = action === "next" || action === "previous";
@@ -2311,7 +2525,6 @@ async function control(action: string, ms?: number) {
   const command = { action, position: ms };
   if (controlling) {
     if (transport.dataset.skip) return;
-    // Keep the latest target while a previous request is in flight.
     const last = queue.at(-1);
     if (
       last &&
@@ -2358,7 +2571,9 @@ async function control(action: string, ms?: number) {
     }
     if (status === 403) {
       toast(
-        t("Spotify no permite este control. Comprueba Premium y el dispositivo."),
+        t(
+          "Spotify no permite este control. Comprueba Premium y el dispositivo.",
+        ),
       );
       return;
     }
@@ -2391,15 +2606,24 @@ click("play", togglePlayback);
 document.addEventListener("keydown", (e) => {
   if (
     (e.key !== " " && e.code !== "Space") ||
-    e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-    sheet.open || !onlineSong()
-  ) return;
-  const target = e.target === document ? document.activeElement : e.target as HTMLElement;
-  if (target?.closest(
-    'input:not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], #updates, #install, #ride-peeks, #ride-ticket, #tools-toggle, #library, dialog',
-  )) return;
-  // A held key repeats on the body after blur. Suppress scrolling on every
-  // keydown, but send only one command for the physical press.
+    e.defaultPrevented ||
+    e.isComposing ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    sheet.open ||
+    !onlineSong()
+  )
+    return;
+  const target =
+    e.target === document ? document.activeElement : (e.target as HTMLElement);
+  if (
+    target?.closest(
+      'input:not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], #updates, #install, #ride-peeks, #ride-ticket, #tools-toggle, #library, dialog',
+    )
+  )
+    return;
   e.preventDefault();
   if (e.repeat) return;
   (document.activeElement as HTMLElement | null)?.blur();
@@ -2430,11 +2654,18 @@ let previous = 0;
 function frame(time: number) {
   requestAnimationFrame(frame);
   if (manual || document.hidden) return;
-  // Let the active word follow the display between the heavier canvas frames.
   if (time - previous < (sheet.open ? 60 : 32)) {
-    if (timed && current >= 0 && !waiting && !lines.inert && !sheet.open &&
-        track?.playing && scrubAt === null && !reduced.matches)
-        accents.update(lines.children[current], lyricTime(position()));
+    if (
+      timed &&
+      current >= 0 &&
+      !waiting &&
+      !lines.inert &&
+      !sheet.open &&
+      track?.playing &&
+      scrubAt === null &&
+      !reduced.matches
+    )
+      accents.update(lines.children[current], lyricTime(position()));
     return;
   }
   previous = time;
@@ -2447,8 +2678,6 @@ function paint(instant: boolean) {
   const time = preview ?? playhead();
   const ms = Math.min(track.duration, time);
   scrubber.update(ms);
-  // A duration change can cancel the preview and paint the actual clock
-  // synchronously. Do not paint the stale drag over that corrected frame.
   if (preview !== scrubAt) return;
   if (pendingTiming && ms + offset >= pendingTiming.at) releaseTiming();
   const lyricMs = lyricTime(ms);
@@ -2472,7 +2701,11 @@ function paint(instant: boolean) {
   if (!timed) return;
   const next = active(rows, lyricMs);
   const cue = breaks.update(lyricMs);
-  accents.update(cue || lines.inert ? undefined : lines.children[next], lyricMs, !reduced.matches);
+  accents.update(
+    cue || lines.inert ? undefined : lines.children[next],
+    lyricMs,
+    !reduced.matches,
+  );
   if (next !== current || cue !== waiting) {
     const before = current;
     const transition = !!waiting || !!cue;
@@ -2497,27 +2730,39 @@ function paint(instant: boolean) {
     );
   } else if (instant && scrubAt === null) center();
   wordEffects.update(
-    cue || lines.inert || document.hidden ||
-      scrubAt !== null || lines.classList.contains("editing")
-      ? undefined : lines.children[next],
-    rows, next, track.duration, lyricMs, reduced.matches, playbackPass, track.title, wordClock,
+    cue ||
+      lines.inert ||
+      document.hidden ||
+      scrubAt !== null ||
+      lines.classList.contains("editing")
+      ? undefined
+      : lines.children[next],
+    rows,
+    next,
+    track.duration,
+    lyricMs,
+    reduced.matches,
+    playbackPass,
+    track.title,
+    wordClock,
   );
 }
 let failures = 0,
   denied = false,
   networkTime = 0;
 function inviteError() {
-  return t("No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.");
+  return t(
+    "No se pudo conectar Spotify. Comprueba que usas la cuenta invitada.",
+  );
 }
 let silentSince: number | undefined;
 function listenToText(refresh = false) {
   if (!manual || document.hidden) return;
-  // A text without kanji still receives katakana and display changes.
   if (!live.listen() || refresh) {
     preferences.refreshDisplay();
-    if (rows.some(row => hasKanji(row.text))) void corrections.refresh(readingId());
+    if (rows.some((row) => hasKanji(row.text)))
+      void corrections.refresh(readingId());
   }
-  // A sleeping or disconnected socket has no playback loop to reopen it here.
   window.clearTimeout(pollTimer);
   pollTimer = window.setTimeout(listenToText, 30000);
 }
@@ -2548,12 +2793,14 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     const wasConnected = connected;
     connected = data.connected;
     canControl = !!data.controls;
-    if (!data.error && (eraseAfter !== (data.eraseAfter ?? 0) || wasConnected !== connected)) {
+    if (
+      !data.error &&
+      (eraseAfter !== (data.eraseAfter ?? 0) || wasConnected !== connected)
+    ) {
       eraseAfter = data.eraseAfter ?? 0;
       updatePermissionNotice();
       if (modal.active() === "prefs") refreshSettings();
     }
-    // Spotify can grant consent before the account is on the app's allowlist.
     denied = guest && !!data.forbidden;
     if (denied) {
       installReady(false);
@@ -2573,8 +2820,6 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     installReady(connected);
     const song = data.song;
     if (!song) {
-      // Spotify can briefly report no active item between consecutive tracks.
-      // Keep the bridge in motion through that one blank sample.
       if (
         connected &&
         landscape &&
@@ -2603,7 +2848,10 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
       networkTime = Math.max(0, now - start - (data.processing ?? 0));
     const previous = position();
     const correction = reconcile(
-      clock, sample(song, data.serverTime, networkTime), now, song.playing,
+      clock,
+      sample(song, data.serverTime, networkTime),
+      now,
+      song.playing,
       changed || track?.playing !== song.playing || !!transport.dataset.skip,
       song.duration,
     );
@@ -2624,14 +2872,10 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
       measured < 1800 &&
       previous > song.duration - 1200
     ) {
-      // Replay the same carriage on a natural repeat while keeping the
-      // landscape in motion across the playhead wrap.
       landscape?.repeat();
       discontinuity = true;
       playbackPass++;
     }
-    // An in-flight sample may predate the picker change. A new track
-    // always gets its own preference, even while the last one is saving.
     const previousSeason = seasonOverride;
     if (changed || (!seasonPicker.disabled && seasonAtRead === seasonWrite))
       seasonOverride = data.seasonOverride ?? null;
@@ -2652,13 +2896,14 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
       present(song);
       void load(song, false, reply?.state);
     } else if (
-      (choiceChanged || (typeof data.trackRevision === "number" && data.trackRevision > trackRevision)) &&
+      (choiceChanged ||
+        (typeof data.trackRevision === "number" &&
+          data.trackRevision > trackRevision)) &&
       stateRequest !== lookup &&
       !deferSync()
     ) {
       void load(song, true);
     }
-    // A pushed sample makes this device a listener. Take over if the sender leaves.
     delay =
       (data.nextRead ?? (song.playing ? 2250 : 3000)) + (pushed ? 650 : 0);
     if (song.playing && song.duration > 0 && song.duration - measured < delay)
@@ -2673,8 +2918,11 @@ async function poll(pushed?: { data: Snapshot; state?: TrackState }) {
     if (!track) {
       home();
       el("initial").hidden = false;
-      el("initial").textContent = t("No se pudo consultar Spotify. Reintentando…");
-    } else if (failures === 1) toast(t("Sin conexión con Spotify. Reintentando…"));
+      el("initial").textContent = t(
+        "No se pudo consultar Spotify. Reintentando…",
+      );
+    } else if (failures === 1)
+      toast(t("Sin conexión con Spotify. Reintentando…"));
   } finally {
     clearTimeout(timeout);
     if (ctrl === request && !manual && !document.hidden)
@@ -2725,7 +2973,9 @@ if (query.has("error"))
   toast(
     guest
       ? inviteError()
-      : t("No se pudo conectar. Comprueba el Client ID y la dirección de retorno."),
+      : t(
+          "No se pudo conectar. Comprueba el Client ID y la dirección de retorno.",
+        ),
   );
 if (location.search) history.replaceState(null, "", "/");
 desktop.addEventListener("change", layout);

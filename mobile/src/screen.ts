@@ -1,5 +1,3 @@
-// Spotify polls already report playback changes, including pauses on other devices.
-// Keep one request in flight even if the track changes before iOS responds.
 let lock: WakeLockSentinel | undefined;
 let wanted = false;
 let pending = false;
@@ -30,7 +28,6 @@ export async function keepScreenOn(playing: boolean) {
     if (wanted && !document.hidden) lock = next;
     else await next.release();
   } catch {
-    // Low Power Mode can deny a request. Don't ask again on every poll.
     if (wanted) retryAt = Date.now() + 60_000;
   } finally {
     pending = false;

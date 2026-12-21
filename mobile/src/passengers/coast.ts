@@ -101,7 +101,6 @@ function tricorn(c: Pen) {
       "#372545",
       "M-11 -2.5 Q-7 -1.5 -5.6 -3 Q0 -8.1 5.6 -3 Q7 -1.5 11 -2.5 L8.6 2.3 Q0 0 -8.6 2.3 Z",
     );
-    // A fishbone on the hat.
     shape(c, milk, "M-0.4 -1.92 L-3.8 -3.6 V-0.2 Z");
     shape(c, milk, "M-2.7 -1.92 H1 M-0.7 -3 V-0.9", 0.66);
     shape(c, milk, "M0.55 -3.8 Q3.1 -4.2 4 -1.9 Q3 0.25 0.55 0 Z");

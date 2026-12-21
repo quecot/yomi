@@ -1,11 +1,9 @@
-/* The record sleeve is a fallback for saved lyrics and unavailable covers. */
 #song > .sleeve {
   display: none;
 }
 
-/* Both wide layouts use the same song, lyric column and full-screen railway. */
 @media (min-width: 900px) and (min-height: 480px) and (pointer: fine),
-       (orientation: landscape) and (min-width: 540px) and (max-height: 600px) and (pointer: coarse) {
+  (orientation: landscape) and (min-width: 540px) and (max-height: 600px) and (pointer: coarse) {
   main {
     --pad: clamp(32px, 4.5vw, 88px);
     --top-bar: clamp(68px, 10dvh, 100px);
@@ -98,7 +96,9 @@
     height: var(--sleeve-size);
     max-height: none;
     border-radius: clamp(14px, 1.6vw, 24px);
-    box-shadow: 0 18px 48px -12px #0008, 0 2px 8px #0002;
+    box-shadow:
+      0 18px 48px -12px #0008,
+      0 2px 8px #0002;
   }
   #spotify[hidden] + .sleeve {
     display: block;
@@ -199,7 +199,6 @@
     width: min(100%, 360px);
   }
 
-  /* One panorama, shared by the reading and instrumental views. */
   .rail-scene {
     --sky-extension: 0px;
     position: fixed;
@@ -213,21 +212,38 @@
   }
   .rail-scene::after {
     background:
-      linear-gradient(90deg, #0c0f16d0, #10131acf 28%, #11131aab 55%, #111315b8 85%),
+      linear-gradient(
+        90deg,
+        #0c0f16d0,
+        #10131acf 28%,
+        #11131aab 55%,
+        #111315b8 85%
+      ),
       linear-gradient(#0f11178f, #0f1015c4 54%, #0e0f15c8 76%, #0e0f15dd);
   }
   .rail-scene.backdrop canvas {
     filter: blur(2px);
   }
   .rail-scene.visible.backdrop:not(.plain, .looking) .lit-window {
-    mask-image: radial-gradient(ellipse closest-side, #0007 42%, #0008 58%, transparent 93%);
+    mask-image: radial-gradient(
+      ellipse closest-side,
+      #0007 42%,
+      #0008 58%,
+      transparent 93%
+    );
   }
   .rail-scene.visible:not(.backdrop)::before {
     content: "";
     position: absolute;
     z-index: 1;
     inset: 0;
-    background: linear-gradient(#0c1225bc, transparent 24%, transparent 68%, #0a0f20a6 86%, #0a0c16f0);
+    background: linear-gradient(
+      #0c1225bc,
+      transparent 24%,
+      transparent 68%,
+      #0a0f20a6 86%,
+      #0a0c16f0
+    );
   }
   .rail-status {
     z-index: 2;
@@ -236,8 +252,9 @@
     text-shadow: 0 1px 4px #111315;
   }
 
-  /* For music without visible lyrics, keep the train in view edge to edge. */
-  #player:has(.rail-scene:is(.scenery, .instrumental, .looking:not(.backdrop))) {
+  #player:has(
+    .rail-scene:is(.scenery, .instrumental, .looking:not(.backdrop))
+  ) {
     width: 100%;
     grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
     grid-template-rows: 1fr auto;
@@ -254,7 +271,8 @@
       align-items: center;
       gap: 16px;
     }
-    #spotify, #song > .sleeve {
+    #spotify,
+    #song > .sleeve {
       width: clamp(56px, 5vw, 76px);
       height: clamp(56px, 5vw, 76px);
       border-radius: 12px;
@@ -303,12 +321,17 @@
     position: fixed;
     inset: 0;
     z-index: -1;
-    background: radial-gradient(ellipse 44% 50% at 50% 46%, #8f86ee19, transparent);
+    background: radial-gradient(
+      ellipse 44% 50% at 50% 46%,
+      #8f86ee19,
+      transparent
+    );
   }
   #welcome .sleeve {
     max-height: 43dvh;
   }
-  #idle, #start {
+  #idle,
+  #start {
     width: min(100%, 320px);
     justify-self: center;
   }
@@ -340,7 +363,9 @@
   }
   #sheet {
     --pad: 32px;
-    box-shadow: 0 18px 80px #0006, inset 0 1px #ffffff12;
+    box-shadow:
+      0 18px 80px #0006,
+      inset 0 1px #ffffff12;
   }
   @media (pointer: fine) {
     #grip {
@@ -351,36 +376,76 @@
     }
   }
   @media (prefers-reduced-motion: no-preference) {
-    #spotify, #transport button, #tools button {
-      transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
+    #spotify,
+    #transport button,
+    #tools button {
+      transition:
+        transform 160ms ease,
+        background-color 160ms ease,
+        color 160ms ease;
     }
     @media (pointer: fine) {
-      #spotify:hover { transform: translateY(-2px); }
-      #transport #play:hover:not(:active) { transform: scale(1.055); }
+      #spotify:hover {
+        transform: translateY(-2px);
+      }
+      #transport #play:hover:not(:active) {
+        transform: scale(1.055);
+      }
     }
-    .rail-scene canvas { transition: filter 360ms ease; }
-    .rail-scene.continuing canvas { transition: filter 360ms ease, border-top-color 1.35s ease-in-out; }
+    .rail-scene canvas {
+      transition: filter 360ms ease;
+    }
+    .rail-scene.continuing canvas {
+      transition:
+        filter 360ms ease,
+        border-top-color 1.35s ease-in-out;
+    }
   }
   @media (max-height: 630px) {
     main {
       --top-bar: 60px;
       --sleeve-size: min(31vw, 44dvh, 100dvh - 295px);
     }
-    #player { padding-bottom: 12px; }
-    #song { gap: 12px; }
-    #song h1 { font-size: 20px; }
-    #song #artist { margin-top: 4px; font-size: 15px; }
-    #player > footer { margin-top: 9px; }
-    #transport { margin-top: 3px; }
-    #transport button { width: 50px; height: 50px; }
-    #transport #play { width: 52px; height: 52px; }
-    #transport svg { width: 25px; height: 25px; }
+    #player {
+      padding-bottom: 12px;
+    }
+    #song {
+      gap: 12px;
+    }
+    #song h1 {
+      font-size: 20px;
+    }
+    #song #artist {
+      margin-top: 4px;
+      font-size: 15px;
+    }
+    #player > footer {
+      margin-top: 9px;
+    }
+    #transport {
+      margin-top: 3px;
+    }
+    #transport button {
+      width: 50px;
+      height: 50px;
+    }
+    #transport #play {
+      width: 52px;
+      height: 52px;
+    }
+    #transport svg {
+      width: 25px;
+      height: 25px;
+    }
   }
 
-  /* In landscape the lyrics span the phone. Keep the song in the header. */
   @media (pointer: coarse) {
     main {
-      --pad: max(clamp(16px, 3.6vw, 44px), env(safe-area-inset-left), env(safe-area-inset-right));
+      --pad: max(
+        clamp(16px, 3.6vw, 44px),
+        env(safe-area-inset-left),
+        env(safe-area-inset-right)
+      );
       --top-bar: clamp(50px, 14dvh, 66px);
       --landscape-top: env(safe-area-inset-top);
       --foot: max(8px, env(safe-area-inset-bottom));
@@ -391,8 +456,6 @@
       margin: 0;
       padding: 0;
     }
-    /* On iPhone the camera moves to the side. A standalone resume can
-       leave the portrait status-bar inset or an old sticky offset behind. */
     @media (display-mode: standalone) {
       @supports (-webkit-touch-callout: none) {
         main:has(#player:not([hidden])) {
@@ -406,28 +469,50 @@
         }
       }
     }
-    .brand { gap: 8px; font-size: 23px; }
-    .brand img { width: 29px; height: 29px; border-radius: 9px; }
-    nav { margin: 0; }
-    #tools { gap: clamp(1px, 1vw - 4px, 10px); }
-    #tools button { min-height: 44px; }
+    .brand {
+      gap: 8px;
+      font-size: 23px;
+    }
+    .brand img {
+      width: 29px;
+      height: 29px;
+      border-radius: 9px;
+    }
+    nav {
+      margin: 0;
+    }
+    #tools {
+      gap: clamp(1px, 1vw - 4px, 10px);
+    }
+    #tools button {
+      min-height: 44px;
+    }
     header #song {
       flex-direction: row;
       align-items: center;
       gap: 10px;
       margin-inline-end: 14px;
     }
-    header #spotify, header #song > .sleeve {
+    header #spotify,
+    header #song > .sleeve {
       width: 44px;
       height: 44px;
       border-radius: 9px;
       flex: none;
       box-shadow: 0 3px 12px #0004;
     }
-    header #spotify::before { display: none; }
-    header #song h1 { font-size: 17px; display: block; white-space: nowrap; }
-    header #song #artist { margin-top: 1px; font-size: 13px; }
-    /* Share the same footer in the lyric, instrumental and scenery views. */
+    header #spotify::before {
+      display: none;
+    }
+    header #song h1 {
+      font-size: 17px;
+      display: block;
+      white-space: nowrap;
+    }
+    header #song #artist {
+      margin-top: 1px;
+      font-size: 13px;
+    }
     #player:has(#playback) {
       width: 100%;
       padding-bottom: 0;
@@ -436,9 +521,17 @@
       #scroll {
         grid-area: 1 / 1 / 2 / -1;
         container-type: size;
-        mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent);
+        mask-image: linear-gradient(
+          transparent,
+          #000 8%,
+          #000 92%,
+          transparent
+        );
       }
-      footer { grid-area: 2 / 1 / 3 / -1; margin: 0; }
+      footer {
+        grid-area: 2 / 1 / 3 / -1;
+        margin: 0;
+      }
       #playback {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
@@ -448,15 +541,37 @@
         column-gap: clamp(14px, 2.6vw, 32px);
         align-items: center;
       }
-      #progress { grid-area: progress; margin-top: 0; }
-      #progress:not([data-scrubbing]) {
-        &::before, #bar { top: 29px; height: 6px; }
+      #progress {
+        grid-area: progress;
+        margin-top: 0;
       }
-      #progress::after { width: 11px; height: 11px; }
-      #transport, #listen { grid-area: buttons; margin: 0; }
-      #transport { gap: clamp(2px, 1.4vw - 5px, 14px); }
-      .controls { grid-area: times; min-height: 16px; font-size: 12px; }
-      #playback:has(#listen:not([hidden])) .controls { grid-row: 1 / -1; }
+      #progress:not([data-scrubbing]) {
+        &::before,
+        #bar {
+          top: 29px;
+          height: 6px;
+        }
+      }
+      #progress::after {
+        width: 11px;
+        height: 11px;
+      }
+      #transport,
+      #listen {
+        grid-area: buttons;
+        margin: 0;
+      }
+      #transport {
+        gap: clamp(2px, 1.4vw - 5px, 14px);
+      }
+      .controls {
+        grid-area: times;
+        min-height: 16px;
+        font-size: 12px;
+      }
+      #playback:has(#listen:not([hidden])) .controls {
+        grid-row: 1 / -1;
+      }
     }
     #playback .controls button {
       min-height: 44px;
@@ -470,25 +585,53 @@
       text-wrap: balance;
     }
     .controls:has(#follow:not([hidden])) {
-      grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+      grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(
+          max-content,
+          1fr
+        );
     }
-    #follow { padding-inline: 4px; gap: 4px; font-size: 13px; line-height: 1.2; }
-    #follow svg { flex: none; }
-    #transport button { width: 44px; height: 44px; min-height: 44px; }
-    #transport #play { width: 48px; height: 48px; }
-    #listen { min-height: 48px; padding-inline: 6px; }
-    #lines { font-size: clamp(21px, min(4.4vw, 8.5dvh), 48px); }
-    /* Size the verses to the actual space left by the drawer. Let long
-       lyrics wrap, keeping the previous and next line around short ones. */
+    #follow {
+      padding-inline: 4px;
+      gap: 4px;
+      font-size: 13px;
+      line-height: 1.2;
+    }
+    #follow svg {
+      flex: none;
+    }
+    #transport button {
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+    }
+    #transport #play {
+      width: 48px;
+      height: 48px;
+    }
+    #listen {
+      min-height: 48px;
+      padding-inline: 6px;
+    }
+    #lines {
+      font-size: clamp(21px, min(4.4vw, 8.5dvh), 48px);
+    }
     @supports (height: 1cqh) and (height: 1lh) {
-      #lines { font-size: clamp(22px, min(5.15cqw, 12cqh), 52px); }
+      #lines {
+        font-size: clamp(22px, min(5.15cqw, 12cqh), 52px);
+      }
       #lines > p[role="button"] {
-        padding-block: max(.16em, calc(100cqh / 6 - .5lh));
+        padding-block: max(0.16em, calc(100cqh / 6 - 0.5lh));
       }
     }
-    #lines p[role="button"] { min-height: 44px; }
-    #lines:has(.empty) { padding-block: 4dvh; }
-    #lines .empty :is(.wide, .primary) { min-height: 44px; }
+    #lines p[role="button"] {
+      min-height: 44px;
+    }
+    #lines:has(.empty) {
+      padding-block: 4dvh;
+    }
+    #lines .empty :is(.wide, .primary) {
+      min-height: 44px;
+    }
 
     .rail-status {
       top: calc(var(--landscape-top) + var(--top-bar) + 2dvh);
@@ -496,60 +639,90 @@
       padding: 0;
     }
 
-    #welcome.intro, .intro:has(#pass) {
+    #welcome.intro,
+    .intro:has(#pass) {
       width: min(100%, 930px);
       grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
       align-items: center;
       gap: 5vw;
       padding: 0;
     }
-    .intro .sleeve { display: block; justify-self: center; }
-    #welcome .sleeve, .intro:has(#pass) .sleeve {
+    .intro .sleeve {
+      display: block;
+      justify-self: center;
+    }
+    #welcome .sleeve,
+    .intro:has(#pass) .sleeve {
       width: min(100%, 78dvh);
       max-height: none;
     }
-    /* Fade only the trailing rails, before they can cross the sign-in action. */
     #turntable {
-      mask-image: linear-gradient(90deg, #000 calc(50% + 45cqw), transparent calc(50% + 53cqw));
+      mask-image: linear-gradient(
+        90deg,
+        #000 calc(50% + 45cqw),
+        transparent calc(50% + 53cqw)
+      );
     }
-    #idle h1 { font-size: clamp(17px, 2.6vw, 23px); }
-    #idle a { margin-top: 16px; }
-    /* The iOS keyboard can leave just 104 pt. Preserve the 48 pt navigation
-       row and keep the editor within the visible (possibly panned) viewport. */
+    #idle h1 {
+      font-size: clamp(17px, 2.6vw, 23px);
+    }
+    #idle a {
+      margin-top: 16px;
+    }
     #sheet {
       --pad: clamp(20px, 4vw, 32px);
       --extra: calc(var(--available, 100dvh) - 250px);
       top: max(0px, 100% - var(--available, 100dvh) - var(--keyboard, 0px));
       max-height: min(91dvh, var(--available, 100dvh));
-      max-width: calc(100% - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)));
+      max-width: calc(
+        100% - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right))
+      );
     }
-    #handle { padding-block: clamp(0px, var(--extra), 6px); }
+    #handle {
+      padding-block: clamp(0px, var(--extra), 6px);
+    }
     #grip {
       height: clamp(0px, var(--extra), 5px);
       margin-bottom: clamp(0px, var(--extra), 5px);
     }
     #panels {
-      padding-block: clamp(0px, var(--extra), 8px) clamp(2px, var(--extra), max(22px, env(safe-area-inset-bottom)));
+      padding-block: clamp(0px, var(--extra), 8px)
+        clamp(2px, var(--extra), max(22px, env(safe-area-inset-bottom)));
       scroll-padding-block: clamp(0px, var(--extra), 10px);
     }
     #sheet[data-page="passenger"] {
       width: min(704px, 94vw);
       --pad: clamp(14px, 6vw - 18px, 28px);
       #panels {
-        padding-bottom: max(env(safe-area-inset-bottom), clamp(12px, 25dvh - 68px, 28px));
+        padding-bottom: max(
+          env(safe-area-inset-bottom),
+          clamp(12px, 25dvh - 68px, 28px)
+        );
       }
       #passenger {
         display: grid;
         align-items: center;
-        /* Reserve six 44px buttons and five gaps for the largest sets. */
-        grid-template-columns: minmax(0, .85fr) minmax(min(289px, 65%), 1.15fr);
+        grid-template-columns: minmax(0, 0.85fr) minmax(min(289px, 65%), 1.15fr);
         gap: clamp(12px, 4vw - 8px, 24px);
       }
-      #passenger-face { width: min(100%, 65dvh); margin-bottom: 12px; }
-      #design-name { font-size: clamp(17px, 3.2vw, 21px); overflow-wrap: anywhere; }
-      #designs { margin: 0 auto clamp(8px, 15dvh - 40px, 16px); }
-      #first-trip { container-type: inline-size; }
-      #rail-ticket, #blank-ticket { min-height: min(122px, 34dvh); }
+      #passenger-face {
+        width: min(100%, 65dvh);
+        margin-bottom: 12px;
+      }
+      #design-name {
+        font-size: clamp(17px, 3.2vw, 21px);
+        overflow-wrap: anywhere;
+      }
+      #designs {
+        margin: 0 auto clamp(8px, 15dvh - 40px, 16px);
+      }
+      #first-trip {
+        container-type: inline-size;
+      }
+      #rail-ticket,
+      #blank-ticket {
+        min-height: min(122px, 34dvh);
+      }
     }
     #sheet[data-page="entry"] #save #body {
       min-height: 44px;

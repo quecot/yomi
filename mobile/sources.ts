@@ -2,10 +2,6 @@ import { hasKanji } from "../src/readings";
 import { providerHeaders as headers } from "./generated/site";
 import { withWordSync } from "./lyricsfile";
 
-// LRCLIB commonly separates the time and the verse with a space. Strip it
-// at the provider boundary, including for clients still running an older UI.
-// Kanji correction keys include the original line and its token positions,
-// so the player trims those lines only when drawing them.
 export function lrclibLrc(raw: string | null, lyricsfile?: unknown) {
   if (!raw) return raw;
   const clean = raw.replace(
@@ -16,7 +12,6 @@ export function lrclibLrc(raw: string | null, lyricsfile?: unknown) {
   return withWordSync(clean, lyricsfile);
 }
 
-// Only receive song metadata. No token, lyric draft or arbitrary URL is forwarded.
 const norm = (s: string) =>
   s
     .normalize("NFKC")
@@ -43,7 +38,7 @@ export async function bandcamp(
   artist: string,
   title: string,
   duration: number,
-  report = (status: number) => {},
+  report: (status: number) => void = () => {},
 ) {
   const url = bandcampURL(artist, title);
   if (!url) return null;
@@ -152,8 +147,6 @@ async function feed(suffix: string, signal: AbortSignal) {
   return data.feed;
 }
 
-// Resolve a public artist label before requesting any entries. The blog never
-// receives a user's search string, Spotify id, paste, or arbitrary URL.
 export async function cancons(artist: string, title: string) {
   if (!/[\p{Script=Latin}]/u.test(artist) || !norm(title)) return null;
   const signal = AbortSignal.timeout(4500);

@@ -56,7 +56,6 @@ export async function timedLyrics(t: RequestTrack): Promise<Timing | null> {
   });
   const site = "https://lyrics.kugou.com/";
   const data = await json<{ candidates?: Candidate[] }>(
-    // This endpoint interprets + as a literal character on some edges.
     site + "search?" + params.toString().replaceAll("+", "%20"),
   );
   const candidates =
@@ -96,8 +95,6 @@ export async function timedLyrics(t: RequestTrack): Promise<Timing | null> {
   return null;
 }
 
-// Only accept an audio file published by a matching artist on its track
-// page. Never follow a client-supplied URL, redirect, preview or partial file.
 export async function bandcampAudio(t: RequestTrack) {
   const url = bandcampURL(t.artist, t.title);
   if (!url) return null;
@@ -156,8 +153,6 @@ async function getAudio(url: string) {
   return bounded(r, 10_000_000);
 }
 
-// Internet Archive's search may include unofficial uploads. Require a
-// matching creator, album track metadata and a public reuse licence.
 export async function archiveAudio(t: RequestTrack) {
   const field = (x: string) => x.replace(/[^\p{L}\p{N} ]/gu, " ").trim();
   const params = new URLSearchParams({
@@ -225,14 +220,17 @@ export async function archiveAudio(t: RequestTrack) {
 }
 
 function base64(data: Uint8Array) {
-  // Encode whole groups of three so intermediate chunks contain no padding.
   const chunks = [];
   for (let i = 0; i < data.length; i += 24576)
     chunks.push(btoa(String.fromCharCode(...data.subarray(i, i + 24576))));
   return chunks.join("");
 }
 
-export async function analyze(t: RequestTrack, ai: Ai, reserve: () => boolean | Promise<boolean>) {
+export async function analyze(
+  t: RequestTrack,
+  ai: Ai,
+  reserve: () => boolean | Promise<boolean>,
+) {
   const timed = await timedLyrics(t).catch(() => null);
   if (timed) return { ...timed, provider: "lrc" as const };
   if (t.duration > 600000 || t.lines.length < 4) return null;

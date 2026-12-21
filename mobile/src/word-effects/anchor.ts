@@ -8,11 +8,11 @@ type Piece = {
   ruby: HTMLElement | null;
 };
 
-// Timings refer to untrimmed text. Count only the base of each ruby and
-// walk through .syllable wrappers without counting readings or rest dots.
+const SHOW_TEXT = 4;
+
 export function pieces(row: Element, source: string, hit: Hit) {
   const parts: Piece[] = [];
-  const walker = row.ownerDocument.createTreeWalker(row, 4 /* SHOW_TEXT */);
+  const walker = row.ownerDocument.createTreeWalker(row, SHOW_TEXT);
   let offset = source.length - source.trimStart().length;
   while (offset < hit.end) {
     const text = walker.nextNode() as Text | null;
@@ -24,7 +24,6 @@ export function pieces(row: Element, source: string, hit: Hit) {
     const to = Math.min(text.length, hit.end - offset);
     if (to > from) {
       const ruby = parent.closest<HTMLElement>("ruby");
-      // The reading and its base must remain a single editable unit.
       if (ruby && (from !== 0 || to !== text.length)) return [];
       parts.push({ text, from, to, ruby });
     }
@@ -33,8 +32,6 @@ export function pieces(row: Element, source: string, hit: Hit) {
   return parts;
 }
 
-// The paragraph may wrap even inside a multiword trigger. Follow its
-// widest visible run instead of placing the drawing between two lines.
 function bounds(parts: Piece[], em: number) {
   const runs: { left: number; right: number; y: number }[] = [];
   for (const { text, from, to } of parts) {
@@ -45,13 +42,13 @@ function bounds(parts: Piece[], em: number) {
       if (!rect.width || !rect.height) continue;
       const y = (rect.top + rect.bottom) / 2;
       const prev = runs.at(-1);
-      if (prev && Math.abs(prev.y - y) < em * .55) {
+      if (prev && Math.abs(prev.y - y) < em * 0.55) {
         prev.left = Math.min(prev.left, rect.left);
         prev.right = Math.max(prev.right, rect.right);
       } else runs.push({ left: rect.left, right: rect.right, y });
     }
   }
-  return runs.sort((a, b) => (b.right - b.left) - (a.right - a.left))[0];
+  return runs.sort((a, b) => b.right - b.left - (a.right - a.left))[0];
 }
 
 function apply(node: HTMLElement, style: Ink, transform: boolean) {
@@ -61,27 +58,43 @@ function apply(node: HTMLElement, style: Ink, transform: boolean) {
   css.textShadow = style.shadow ?? "";
   const { x = 0, y = 0, scale = 1, scaleX = 1, scaleY = 1, rotate = 0 } = style;
   if (transform) {
-    css.transform = "translate(" + x + "px," + y + "px) rotate(" + rotate +
-      "rad) scale(" + scale * scaleX + "," + scale * scaleY + ")";
+    css.transform =
+      "translate(" +
+      x +
+      "px," +
+      y +
+      "px) rotate(" +
+      rotate +
+      "rad) scale(" +
+      scale * scaleX +
+      "," +
+      scale * scaleY +
+      ")";
   } else {
-    // Relative positioning keeps inline text and native ruby wrapping intact.
     css.left = x + "px";
     css.top = y + "px";
   }
 }
 
-const graphemes = typeof Intl.Segmenter === "function"
-  ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
-  : undefined;
+const graphemes =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
 const empty: Ink = {};
 
-// Keep the actual text selectable by the same DOM ranges as tap-to-seek.
-// Only plain text gets temporary spans. Ruby nodes keep their listeners.
-function decorate(parts: Piece[], word: string, row: Element, run: DOMRectLike, em: number) {
+function decorate(
+  parts: Piece[],
+  word: string,
+  row: Element,
+  run: DOMRectLike,
+  em: number,
+) {
   const undo: (() => void)[] = [];
   const nodes: HTMLElement[] = [];
   const letters: HTMLElement[] = [];
-  const atomic = parts.length === 1 && !parts[0].ruby &&
+  const atomic =
+    parts.length === 1 &&
+    !parts[0].ruby &&
     /^[\p{Script=Latin}\p{M}·’'-]+$/u.test(word);
   const height = row.clientHeight;
   let transform = false;
@@ -122,14 +135,14 @@ function decorate(parts: Piece[], word: string, row: Element, run: DOMRectLike, 
       });
     }
     if (atomic) {
-      // A transformable box can change kerning or the line chosen by
-      // text-wrap:balance. Use it only if the layout stays in place.
       const node = nodes[0];
       node.classList.add("word-box");
       const box = node.getBoundingClientRect();
-      transform = row.clientHeight === height &&
-        Math.abs(box.left - run.left) < 1 && Math.abs(box.right - run.right) < 1 &&
-        Math.abs((box.top + box.bottom) * .5 - run.y) < em * .22;
+      transform =
+        row.clientHeight === height &&
+        Math.abs(box.left - run.left) < 1 &&
+        Math.abs(box.right - run.right) < 1 &&
+        Math.abs((box.top + box.bottom) * 0.5 - run.y) < em * 0.22;
       if (!transform) node.classList.remove("word-box");
     }
   } catch (error) {
@@ -141,12 +154,17 @@ function decorate(parts: Piece[], word: string, row: Element, run: DOMRectLike, 
     update(ink: Ink, glyphs: Ink[]) {
       if (letters.length) {
         apply(nodes[0], ink, transform);
-        for (let i = 0; i < letters.length; i++) apply(letters[i], glyphs[i] ?? empty, transform);
+        for (let i = 0; i < letters.length; i++)
+          apply(letters[i], glyphs[i] ?? empty, transform);
       } else {
-        const style = glyphs[0] ? { ...ink, ...glyphs[0],
-          x: (ink.x ?? 0) + (glyphs[0].x ?? 0),
-          y: (ink.y ?? 0) + (glyphs[0].y ?? 0),
-        } : ink;
+        const style = glyphs[0]
+          ? {
+              ...ink,
+              ...glyphs[0],
+              x: (ink.x ?? 0) + (glyphs[0].x ?? 0),
+              y: (ink.y ?? 0) + (glyphs[0].y ?? 0),
+            }
+          : ink;
         for (const node of nodes) apply(node, style, transform);
       }
     },
@@ -156,7 +174,12 @@ function decorate(parts: Piece[], word: string, row: Element, run: DOMRectLike, 
 
 type DOMRectLike = { left: number; right: number; y: number };
 
-export function anchor(scroller: HTMLElement, row: Element, source: string, hit: Hit) {
+export function anchor(
+  scroller: HTMLElement,
+  row: Element,
+  source: string,
+  hit: Hit,
+) {
   const parts = pieces(row, source, hit);
   const win = row.ownerDocument.defaultView;
   if (!parts.length || !win || !scroller.clientWidth) return;
@@ -171,11 +194,14 @@ export function anchor(scroller: HTMLElement, row: Element, source: string, hit:
   });
   const rect = row.getBoundingClientRect();
   const lineHeight = parseFloat(style.lineHeight) || 1.5 * em;
-  const above = run.y - rect.top > lineHeight + .39 * em;
-  const below = rect.bottom - run.y > lineHeight + .39 * em;
+  const above = run.y - rect.top > lineHeight + 0.39 * em;
+  const below = rect.bottom - run.y > lineHeight + 0.39 * em;
   const viewport = scroller.getBoundingClientRect();
   return {
-    em, ruby, above, below,
+    em,
+    ruby,
+    above,
+    below,
     x: (run.left + run.right) / 2 - viewport.left + scroller.scrollLeft,
     y: run.y - viewport.top + scroller.scrollTop,
     width: run.right - run.left,

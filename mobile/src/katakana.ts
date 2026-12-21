@@ -4,15 +4,14 @@ import { isRestMarker } from "./rests";
 export type LyricLanguage = "es" | "ca" | "en";
 
 const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
-// Keep a contraction or a geminated Catalan l together. Leave surrounding quotes,
-// punctuation, numbers and the original Unicode spelling outside the conversion.
 const words =
   /['’ʼ](?:cause|til)\b|[\p{Script=Latin}\d][\p{Script=Latin}\p{M}\d]*(?:['’ʼ·][\p{Script=Latin}\d][\p{Script=Latin}\p{M}\d]*)*/giu;
 const normalize = (word: string) =>
-  word.normalize("NFKC").toLowerCase().replace(/[’ʼ]/g, "'");
+  word
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[’ʼ]/g, "'");
 
-// Count different clues across the whole track. Repeating an ambiguous chorus
-// must not outweigh its verses. Avoid shared particles such as la, no, de, i.
 const lexicon = (list: string) => new Set(list.trim().split(/\s+/));
 const clues = {
   es: lexicon(`
@@ -53,7 +52,6 @@ const distinctive = {
   ),
 };
 
-// Neighbouring languages share many ordinary words with Spanish and Catalan.
 const other = lexicon(`
   je toi nous vous une mon du est dans plus amour pour avec moi eu minha sua você não
   dois hoje mio mia sei che il sono gli della delle non perché amore
@@ -99,8 +97,6 @@ export function lyricLanguage(
     : undefined;
 }
 
-// A short English refrain may supply only one clue, too little to classify
-// a whole song. Don't read arbitrary Latin text (especially romaji) as English.
 const englishHooks = lexicon(`
   baby yeah hey tonight forever together always never again somebody everybody
   everything anything nobody really sorry please thank thanks believe remember
@@ -114,9 +110,10 @@ const englishHooks = lexicon(`
 function englishVerse(line: string) {
   const value = normalize(line).trim();
   if (!/[a-z]/.test(value) || isRestMarker(value)) return false;
-  // An embedded word needs a dictionary match, not a full English sentence.
   if (japanese.test(value)) return /[a-z]{2}/.test(value);
-  if (/^\[(?:verse|chorus|bridge|intro|outro|hook|pre-chorus)\b.*\]$/.test(value))
+  if (
+    /^\[(?:verse|chorus|bridge|intro|outro|hook|pre-chorus)\b.*\]$/.test(value)
+  )
     return false;
   const language = lyricLanguage([value]);
   if (language) return language === "en";
@@ -130,19 +127,16 @@ export function katakanaPlan(lines: readonly string[]) {
     const language = lyricLanguage(lines);
     return language && { language, lines };
   }
-  // Empty slots keep the worker's results aligned with the original verses.
   const english = lines.map((line) => (englishVerse(line) ? line : ""));
   if (english.some(Boolean)) return { language: "en" as const, lines: english };
 }
 
-// The two dictionaries can split punctuation and contractions differently.
-// Use offsets into the original string, preserving Kuromoji's token indices
-// for existing reading corrections. Neither dictionary depends on the other.
 export function readingSpans(native?: Segment[], phonetic?: Segment[]) {
   const spans: (Segment & { start: number; token?: number })[] = [];
   let start = 0;
   for (const [token, part] of (native ?? []).entries()) {
-    if (part.reading || hasKanji(part.text)) spans.push({ ...part, start, token });
+    if (part.reading || hasKanji(part.text))
+      spans.push({ ...part, start, token });
     start += part.text.length;
   }
   start = 0;
@@ -153,9 +147,6 @@ export function readingSpans(native?: Segment[], phonetic?: Segment[]) {
   return spans.sort((a, b) => a.start - b.start);
 }
 
-// A sound followed by a vowel selects one cell; consonants at a syllable
-// boundary need a separate kana. Capital symbols represent individual sounds
-// usually spelled with a digraph (ny/ñ, ch/tx, ll, ix).
 const vowels = "aiueo";
 const onset: Record<string, string[]> = {
   "": ["ア", "イ", "ウ", "エ", "オ"],
@@ -221,8 +212,6 @@ function spanish(word: string) {
   );
 }
 
-// Central Catalan reduces unstressed o/u to [u] and a/e to a neutral vowel.
-// Choose stress before dropping silent final consonants (e.g. cantar, cançó).
 function reduceVowels(text: string) {
   const nuclei = [...text.matchAll(/[aeiouàèéíïòóúü]/g)].filter(
     ({ index, 0: v }) =>
@@ -271,7 +260,6 @@ function catalan(word: string) {
     .replace(/b(?=s?$)/g, "p");
 }
 
-// Conventional long vowels in frequent Spanish words and names.
 const spanishReadings: Record<string, string> = {
   mañana: "マニャーナ",
   niño: "ニーニョ",
@@ -317,7 +305,8 @@ export function katakanaSegments(
   language: LyricLanguage | undefined,
   english?: (word: string) => string | undefined,
 ): Segment[] {
-  if (!language || (language !== "en" && japanese.test(text))) return [{ text }];
+  if (!language || (language !== "en" && japanese.test(text)))
+    return [{ text }];
   const segments: Segment[] = [];
   let cursor = 0;
   for (const { index, 0: original } of text.matchAll(words)) {

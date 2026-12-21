@@ -1,8 +1,5 @@
 import { dictionary } from "cmu-pronouncing-dictionary";
 
-// CMUdict gives us sounds, not spelling. Stress distinguishes the sustained
-// vowel in "see" from the weak ending in "city". Keep whole-word exceptions
-// for alternate pronunciations and common Japanese singing conventions.
 // prettier-ignore
 const common: Record<string, string> = {
   "i've": "アイヴ", "you're": "ユア", "we're": "ウィア", "they're": "ゼア",
@@ -48,7 +45,6 @@ const vowels: Record<string, string> = {
   ER: "aー", EY: "eイ", IH: "i", IY: "iー", OW: "oー", OY: "oイ", UH: "u", UW: "uー",
 };
 
-// Consonant followed by /a, i, u, e, o/, followed by its coda form.
 // prettier-ignore
 const syllables: Record<string, string[]> = {
   "": ["ア","イ","ウ","エ","オ"],
@@ -79,7 +75,6 @@ syllables.R = syllables.L;
 syllables.ZH = syllables.JH;
 
 function pronounce(word: string, arpabet: string) {
-  // In "around" and similar words, the r leads into the following vowel.
   const phones = arpabet
     .split(" #")[0]
     .replace(/ER(\d) (?=[AEIOU])/g, "AH$1 R ")
@@ -174,12 +169,14 @@ function pronounce(word: string, arpabet: string) {
 }
 
 export function englishKatakana(word: string): string | undefined {
-  const key = word.normalize("NFKC").toLowerCase().replace(/[’‘ʼ]/g, "'");
+  const key = word
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[’‘ʼ]/g, "'");
   if (!/^[a-z']{1,64}$/.test(key)) return;
   if (Object.hasOwn(common, key)) return common[key];
   let phones = dictionary[key];
   if (!phones && /in'?$/.test(key)) {
-    // Dropped final g in sung or informal speech, e.g. "movin’".
     const full = dictionary[key.replace(/in'?$/, "ing")];
     if (full?.endsWith(" NG")) phones = full.slice(0, -1);
   }

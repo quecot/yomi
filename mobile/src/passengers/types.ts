@@ -3,6 +3,6 @@ export type Portrait = {
   id: string;
   name: string;
   variants: readonly string[];
-  festive: string; // Exclusive calendar costume, look 5.
+  festive: string;
   draw: (c: Pen, look: number, t: number) => void;
 };

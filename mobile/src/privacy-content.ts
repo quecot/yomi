@@ -1,4 +1,3 @@
-// Keep the public page, first sign-in and in-player sheet identical.
 export const privacy = {
   label: "Política de privacidad",
   title: "Tu privacidad",
@@ -30,11 +29,16 @@ export const privacy = {
       "Los dispositivos sin conexión borran las copias de tus canciones al abrir de nuevo tu perfil con internet. Cloudflare puede mantener copias de recuperación hasta 30 días.",
     ],
   ],
-  contact: "Para consultar, corregir o borrar tus datos, escribe a quien te invitó.",
+  contact:
+    "Para consultar, corregir o borrar tus datos, escribe a quien te invitó.",
   link: "Contactar con quien aloja Yomi",
 } as const;
 
 export const privacyKeys = [
-  privacy.label, privacy.title, privacy.lead, ...privacy.sections.flat(),
-  privacy.contact, privacy.link,
+  privacy.label,
+  privacy.title,
+  privacy.lead,
+  ...privacy.sections.flat(),
+  privacy.contact,
+  privacy.link,
 ] as const;

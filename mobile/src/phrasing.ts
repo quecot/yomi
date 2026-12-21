@@ -3,18 +3,19 @@ import { createWordClock, type WordClock } from "./word-clock";
 
 const content = (node: Element) =>
   Array.from(node.childNodes).filter(
-    (n) => n.nodeType !== node.ELEMENT_NODE || !(n as Element).classList.contains("interlude"),
+    (n) =>
+      n.nodeType !== node.ELEMENT_NODE ||
+      !(n as Element).classList.contains("interlude"),
   );
 const base = (n: ChildNode) =>
   (n.nodeType === n.TEXT_NODE ? n : n.firstChild)?.textContent ?? "";
 
 type Run = { at: number; part: HTMLElement; sweep: boolean };
 
-// Reuse the live spans, including their fill, if new readings fit the same
-// cuts. Never slice a late ruby across two spans or turn off a moving sweep.
 function distribute(children: ChildNode[], pieces: Run[], live = false) {
   const runs: ((string | ChildNode)[] | undefined)[] = pieces.map(() => []);
-  let i = 0, pos = pieces[0].at;
+  let i = 0,
+    pos = pieces[0].at;
   for (const n of children) {
     const s = base(n);
     let offset = 0;
@@ -22,15 +23,16 @@ function distribute(children: ChildNode[], pieces: Run[], live = false) {
       while (i + 1 < pieces.length && pieces[i + 1].at <= pos + offset) i++;
       const stop = Math.min(s.length, (pieces[i + 1]?.at ?? Infinity) - pos);
       if (n.nodeType === n.TEXT_NODE) runs[i]?.push(s.slice(offset, stop));
-      // A delayed katakana can conflict with one word while a correction
-      // to another ruby in the same line can still be shown immediately.
-      else if (live && (offset || stop !== s.length || pieces[i].sweep)) runs[i] = undefined;
+      else if (live && (offset || stop !== s.length || pieces[i].sweep))
+        runs[i] = undefined;
       else runs[i]?.push(n);
       offset = stop;
     }
     pos += s.length;
   }
-  runs.forEach((run, j) => { if (run) pieces[j].part.replaceChildren(...run); });
+  runs.forEach((run, j) => {
+    if (run) pieces[j].part.replaceChildren(...run);
+  });
   return runs.every(Boolean);
 }
 
@@ -40,8 +42,6 @@ function mount(node: Element, children: ChildNode[]) {
   if (cue) node.append(cue);
 }
 
-// Marks are positions in the untrimmed source. A ruby (including its rt)
-// and a Unicode grapheme always move together, even on a syllable-timed LRC.
 function phrases(node: Element, line: Line, until: number) {
   const { text, ms, marks } = line;
   if (
@@ -92,8 +92,6 @@ function phrases(node: Element, line: Line, until: number) {
     part.className = "syllable";
     const span = cut.until - cut.ms;
     const word = text.slice(cut.at, cuts[i + 1]?.at ?? end).trim();
-    // A long gap to the next line isn't necessarily a held final syllable.
-    // Keep an explicit end when the source actually supplied one.
     const duration = cut.measured ? span : Math.min(span, 720);
     const sweep =
       duration >= 180 &&
@@ -108,7 +106,10 @@ function phrases(node: Element, line: Line, until: number) {
     if (piece.sweep && piece.part.querySelector("ruby")) piece.sweep = false;
     if (piece.sweep) piece.part.classList.add("sweep");
   }
-  mount(node, pieces.map((p) => p.part));
+  mount(
+    node,
+    pieces.map((p) => p.part),
+  );
   return pieces;
 }
 
@@ -137,8 +138,6 @@ export function phrasing() {
   let lit: HTMLElement | undefined;
   let pendingReading: (() => void) | undefined;
 
-  // Only the caller knows whether the line times are trustworthy. Refining
-  // a lyric can replace Line objects while retaining the live paragraphs.
   function schedule(
     rows?: readonly Line[],
     seasonal?: ReadonlyMap<number, readonly WordMark[]>,
@@ -157,16 +156,14 @@ export function phrasing() {
       if (rows[i - 1]?.ms === ms || rows[i].estimated) continue;
       const until = rows[i + 1]?.ms;
       const boundary = until ?? marks?.at(-1)?.ms;
-      const inferred = boundary !== undefined && (!marks || marks.length <= 2)
-        ? clock(i, boundary).inferred(true) : undefined;
+      const inferred =
+        boundary !== undefined && (!marks || marks.length <= 2)
+          ? clock(i, boundary).inferred(true)
+          : undefined;
       const extra = rows[i + 1]?.estimated ? undefined : seasonal?.get(i);
       if (!inferred && !extra) continue;
-      // Merge only for this layout. Keep a snapshot so an updated recording
-      // at the same timestamp can never be covered by an old estimate.
       const source = marks?.map((mark) => ({ ...mark }));
       const display = [...(source ?? []), ...(inferred ?? [])];
-      // A partial LRC can illuminate an entire ruby group too soon. Split
-      // just the changing season, even on a final verse with no end mark.
       for (const cue of extra ?? [])
         if (!display.some((m) => m.at === cue.at || m.ms === cue.ms))
           display.push(cue);
@@ -195,19 +192,23 @@ export function phrasing() {
     else groups.delete(node);
     if (node === current) last = -3;
   }
-  // draw() replaces the text when readings arrive. Keep the live syllables;
-  // only a reading that conflicts with their boundaries has to wait.
   function refresh(node: Element, line: Line, until: number) {
     if (node !== current) return prepare(node, line, until);
     const parts = groups.get(node);
     if (!parts || parts[0].part.parentNode === node) return;
     const children = content(node);
-    if (children.map(base).join("") !== line.text.trim()) return prepare(node, line, until);
-    pendingReading = distribute(children, parts, true) ? undefined : () => {
-      mount(node, children);
-      prepare(node, line, until);
-    };
-    mount(node, parts.map((p) => p.part));
+    if (children.map(base).join("") !== line.text.trim())
+      return prepare(node, line, until);
+    pendingReading = distribute(children, parts, true)
+      ? undefined
+      : () => {
+          mount(node, children);
+          prepare(node, line, until);
+        };
+    mount(
+      node,
+      parts.map((p) => p.part),
+    );
   }
   function release() {
     current = undefined;
@@ -239,8 +240,6 @@ export function phrasing() {
       }
     }
     if (!sounding || !lit) return;
-    // The playback clock drives one text run. No layout reads, duplicated
-    // lyrics or animation timers that would keep advancing through a pause.
     const p = parts[next];
     const duration = p.sweep ? p.duration : Math.min(240, p.duration);
     const u =

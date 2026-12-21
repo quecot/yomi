@@ -17,15 +17,12 @@ export interface Effect {
   color: string;
   duration: number;
   words: Record<Language, string[]>;
-  // The drawing origin is the centre of the base text, excluding rt.
-  // All dimensions are CSS pixels. A seek can land at any point in [0, 1].
   draw(frame: {
     ctx: CanvasRenderingContext2D;
     t: number;
     w: number;
     h: number;
     em: number;
-    // Usable pixels outside each end of the word, in drawing coordinates.
     room?: { left: number; right: number };
     ruby: boolean;
     accent: string;

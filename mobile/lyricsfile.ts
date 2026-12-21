@@ -8,9 +8,6 @@ import {
   type WordMark,
 } from "./src/timing";
 
-// LRCLIB v1 sends a Lyricsfile alongside the traditional LRC. Read only
-// the flat block sequence emitted for lines/words, never a general YAML
-// document. No aliases, tags, nested values or implicit scalar coercion.
 function textField(row: string) {
   if (!row?.startsWith("- text: ")) return;
   const value = row.slice(8).trimEnd();
@@ -47,8 +44,6 @@ function timedLine(rows: string[]): TimedLine | undefined {
   for (let i = 4; i < rows.length;) {
     const word = textField(rows[i++])?.trim();
     const start = timeField(rows[i++], "start_ms");
-    // Some exports put the last word's onset in the line's end_ms field.
-    // Accept it only as the final onset, with another word already present.
     if (!word || !(start >= ms && start <= end)) return;
     if (
       start === end &&
@@ -97,9 +92,6 @@ function* timedLines(file: string) {
   if (block.length) yield timedLine(block);
 }
 
-// The two transcripts can have different words, repetitions and offsets.
-// Keep the exact LRC text (including kanji correction keys) and take only
-// unambiguous word times near the same verse. All *_ms values are absolute.
 export function withWordSync(lrc: string, file: unknown) {
   if (
     typeof file !== "string" ||
@@ -127,7 +119,6 @@ export function withWordSync(lrc: string, file: unknown) {
     measured++;
     const first = active(lines, line.ms - tolerance) + 1;
     const end = active(lines, line.ms + tolerance - 1);
-    // Skip dense/overlapping vocal tracks. Bound the work per verse.
     if (end - first > 5) continue;
     let match: { index: number; row: TimedLine } | undefined;
     for (let i = first; i <= end; i++) {
@@ -149,13 +140,9 @@ export function withWordSync(lrc: string, file: unknown) {
     last = match.index;
     proposed.set(last, proposed.has(last) ? null : match.row);
   }
-  // Some records have the same chorus on a different cut, seconds apart.
-  // A handful of accidental matches cannot establish the same recording.
   if (!measured || [...proposed.values()].filter(Boolean).length * 8 < measured)
     return lrc;
 
-  // Resolve from the end so a backing vocal overlapping the next verse
-  // can never push that verse, a silence or an existing timing out of place.
   let next = Infinity;
   for (let i = lines.length - 1; i >= 0; i--) {
     const row = lines[i];
@@ -170,7 +157,6 @@ export function withWordSync(lrc: string, file: unknown) {
     )
       continue;
     const marks = candidate.marks;
-    // A release may overlap the next verse. An onset never may.
     if (candidate.lastStart >= until) continue;
     if (marks.at(-1)!.ms > until) marks.pop();
     if (!validMarks(marks, candidate.ms, row.text.length, until)) continue;

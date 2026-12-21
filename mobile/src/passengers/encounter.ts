@@ -20,11 +20,8 @@ export type Discovery = {
   reunion?: Visitor;
   backdrop?: boolean;
 };
-// A bit mask marks new designs. A previously seen visitor never earns a stamp.
 export type Stamp = (arrival: Arrival) => number | Visitor;
 
-// Both windows must be in the frame for a continuous moment. This excludes
-// the outgoing carriage during a skip, scrub previews and the idle diorama.
 export function passengerWatch(stamp: Stamp) {
   let car: Carriage | undefined;
   let reunion: Visitor | undefined;

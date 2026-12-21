@@ -19,8 +19,6 @@ export function isLanguage(value: unknown): value is Language {
   return typeof value === "string" && Object.hasOwn(languages, value);
 }
 
-// An explicit Chinese script takes precedence over the region. Follow the
-// device's preference order (including its second and third languages).
 export function preferredLanguage(tags: readonly string[]): Language {
   for (const raw of tags) {
     const [code, ...parts] = raw.replaceAll("_", "-").toLowerCase().split("-");
@@ -52,8 +50,6 @@ export function languageChoice(): Language | "" {
   try {
     const choice = localStorage.getItem(preferenceKey);
     if (isLanguage(choice)) return choice;
-  } catch {
-    /* Private mode still follows the device. */
-  }
+  } catch {}
   return "";
 }

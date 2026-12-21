@@ -1,7 +1,11 @@
 import { profileKey } from "./profile";
 import { t } from "./i18n";
 import {
-  readingTarget, validCorrection, type Corrections, type ReadingRequest, type ReadingState,
+  readingTarget,
+  validCorrection,
+  type Corrections,
+  type ReadingRequest,
+  type ReadingState,
 } from "./reading-state";
 
 type Local = ReadingState & { edits: Corrections; imports: Corrections };
@@ -12,8 +16,6 @@ function visible(local: Local) {
   return { ...local.imports, ...local.values, ...local.edits };
 }
 
-// Keep a small outbox per recording. Send only the keys that were edited,
-// never a copy of the entire, possibly stale local dictionary.
 export function readingSync(
   storage: Storage,
   send: (request: ReadingRequest) => Promise<ReadingState>,
@@ -32,7 +34,6 @@ export function readingSync(
       memory.delete(target);
       storage.removeItem(legacy + target);
     } catch {
-      // Still try the cloud write if the device's storage is full.
       memory.set(target, local);
     }
   }
@@ -44,7 +45,12 @@ export function readingSync(
       const raw = storage.getItem(prefix + target);
       if (raw) {
         const saved = JSON.parse(raw);
-        if (saved?.values && saved.edits && saved.imports && Number.isSafeInteger(saved.version))
+        if (
+          saved?.values &&
+          saved.edits &&
+          saved.imports &&
+          Number.isSafeInteger(saved.version)
+        )
           return saved;
       }
       const old = storage.getItem(legacy + target);
@@ -55,18 +61,22 @@ export function readingSync(
         }
         if (Object.keys(local.imports).length) persist(target, local);
       }
-    } catch { /* A malformed old entry should not interrupt playback. */ }
+    } catch {}
     return local;
   }
   function receive(target: string, state: ReadingState, sent?: ReadingRequest) {
-    if (!readingTarget(target) || !Number.isSafeInteger(state?.version) || !state.values) return;
+    if (
+      !readingTarget(target) ||
+      !Number.isSafeInteger(state?.version) ||
+      !state.values
+    )
+      return;
     const local = read(target);
     const before = visible(local);
     if (state.version >= local.version) {
       local.version = state.version;
       local.values = state.values;
     }
-    // A second correction might have been made before the request finished.
     for (const [key, value] of Object.entries(sent?.edits ?? {}))
       if (local.edits[key] === value) delete local.edits[key];
     for (const key in local.imports)
@@ -75,7 +85,11 @@ export function readingSync(
     if (local.version || sent) persist(target, local);
     latest = { target, version: local.version };
     const after = visible(local);
-    if (Object.keys({ ...before, ...after }).some(k => (before[k] ?? null) !== (after[k] ?? null)))
+    if (
+      Object.keys({ ...before, ...after }).some(
+        (k) => (before[k] ?? null) !== (after[k] ?? null),
+      )
+    )
       changed(target);
   }
   async function sync(target: string, fetchCurrent = false) {
@@ -86,7 +100,6 @@ export function readingSync(
       for (;;) {
         const local = read(target);
         const sent: ReadingRequest = { target };
-        // Leave room for escaping and multibyte Japanese in the 100 kB request.
         let budget = 18000;
         for (const kind of ["edits", "imports"] as const) {
           for (const [key, value] of Object.entries(local[kind])) {
@@ -97,8 +110,11 @@ export function readingSync(
         }
         if (!sent.edits && !sent.imports && !fetchCurrent) break;
         const state = await send(sent);
-        if (!state?.values || !Number.isSafeInteger(state.version) ||
-          Object.keys(sent.imports ?? {}).some(key => !(key in state.values)))
+        if (
+          !state?.values ||
+          !Number.isSafeInteger(state.version) ||
+          Object.keys(sent.imports ?? {}).some((key) => !(key in state.values))
+        )
           throw new Error("Incomplete reading state");
         receive(target, state, sent);
         fetchCurrent = false;
@@ -109,11 +125,20 @@ export function readingSync(
       const edited = Object.keys(local.edits).length > 0;
       const tooLarge = error instanceof Error && error.message === "413";
       if (edited && !retry.has(target))
-        notify(memory.has(target) ? t("No se pudo guardar la lectura") :
-          tooLarge ? t("La lectura solo se guardó aquí. Esta canción alcanzó el límite de correcciones.") :
-          t("Lectura guardada en este dispositivo. Falta sincronizarla."));
+        notify(
+          memory.has(target)
+            ? t("No se pudo guardar la lectura")
+            : tooLarge
+              ? t(
+                  "La lectura solo se guardó aquí. Esta canción alcanzó el límite de correcciones.",
+                )
+              : t("Lectura guardada en este dispositivo. Falta sincronizarla."),
+        );
       if (!tooLarge && (edited || Object.keys(local.imports).length))
-        retry.set(target, window.setTimeout(() => void sync(target), 30000));
+        retry.set(
+          target,
+          window.setTimeout(() => void sync(target), 30000),
+        );
     } finally {
       busy.delete(target);
     }
@@ -138,10 +163,10 @@ export function readingSync(
     for (const target of targets) void sync(target);
   }
   function check(target: string, version: number) {
-    if (latest?.target !== target) latest = { target, version: read(target).version };
+    if (latest?.target !== target)
+      latest = { target, version: read(target).version };
     if (version > latest.version) void sync(target, true);
   }
-  // A manually opened LRCLIB result gets a new ID when first bookmarked.
   function copy(from: string, to: string) {
     if (from === to || !readingTarget(from) || !readingTarget(to)) return;
     const local = read(to);
@@ -154,6 +179,10 @@ export function readingSync(
   return {
     get: (target: string) => visible(read(target)),
     refresh: (target: string) => sync(target, true),
-    receive, check, edit, resume, copy,
+    receive,
+    check,
+    edit,
+    resume,
+    copy,
   };
 }

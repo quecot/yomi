@@ -1,33 +1,28 @@
 import type { Passenger, Rider, Look } from "../boarding";
 
-// Local civil dates, independent of the weather/season chosen for a song.
-// MMDD comparisons include both endpoints. A pair of dates may share a
-// passenger pool on the same day (e.g. Halloween and La Castanyada).
 type Window = readonly [from: number, through: number, ...riders: Passenger[]];
 const windows: readonly Window[] = [
-  [101, 103, "daruma"], // New Year
-  [104, 106, "shiba"], // Reyes
-  [202, 204, "oni"], // Setsubun, including years when it falls on Feb 2
-  [213, 215, "cat"], // Valentine's Day
-  [302, 304, "crane"], // Hinamatsuri
-  [325, 407, "chick"], // Hanami
-  [422, 424, "dragon"], // Sant Jordi
-  [429, 505, "panda"], // Golden Week
-  [504, 506, "whale"], // Kodomo no Hi
-  [620, 622, "hamster"], // Music Day
-  [623, 624, "bear"], // Sant Joan
-  [706, 708, "axolotl"], // Tanabata
-  [802, 807, "frog"], // Summer festival
-  [813, 816, "otter"], // Obon
-  [901, 910, "owl"], // Back to school
+  [101, 103, "daruma"],
+  [104, 106, "shiba"],
+  [202, 204, "oni"],
+  [213, 215, "cat"],
+  [302, 304, "crane"],
+  [325, 407, "chick"],
+  [422, 424, "dragon"],
+  [429, 505, "panda"],
+  [504, 506, "whale"],
+  [620, 622, "hamster"],
+  [623, 624, "bear"],
+  [706, 708, "axolotl"],
+  [802, 807, "frog"],
+  [813, 816, "otter"],
+  [901, 910, "owl"],
   [1025, 1031, "bat", "fox", "ghost", "hedgehog", "tengu"],
-  [1031, 1101, "squirrel"], // Castanyada and Tots Sants
-  [1115, 1130, "koala"], // Momiji
+  [1031, 1101, "squirrel"],
+  [1115, 1130, "koala"],
   [1220, 1226, "deer", "penguin", "kappa", "seal", "sheep"],
 ];
 
-// Meeus/Jones/Butcher Gregorian computus. Use UTC only for arithmetic on
-// the local Y/M/D fields, since a local day can have 23 or 25 hours.
 function easter(year: number) {
   const floor = Math.floor;
   const a = year % 19,
@@ -46,9 +41,6 @@ function easter(year: number) {
   return Date.UTC(year, floor(n / 31) - 1, (n % 31) + 1);
 }
 
-// Japanese lunar month 8, day 15. The civil date in Japan can differ
-// from the Chinese calendar or the astronomical full moon. NAOJ, 2020–50:
-// https://eco.mtk.nao.ac.jp/koyomi/wiki/C3E6BDA9A4CECCBEB7EEA4C8A4CF.html
 const midAutumn = [
   1001, 921, 910, 929, 917, 1006, 925, 915, 1003, 922, 912, 1001, 919, 908, 927,
   916, 1004, 924, 913, 1002, 921, 910, 928, 917, 1005, 925, 915, 1004, 922, 911,
@@ -61,14 +53,12 @@ function moonViewing(year: number) {
   const date = midAutumn[year - 2020];
   if (date) return Date.UTC(year, Math.floor(date / 100) - 1, date % 100);
   try {
-    // Outside the published table, use the device's lunisolar calendar.
     const lunar = new Intl.DateTimeFormat("en-u-ca-chinese", {
       month: "numeric",
       day: "numeric",
       timeZone: "UTC",
     });
     if (lunar.resolvedOptions().calendar !== "chinese") return;
-    // Sample each fortnight and count from a day in the eighth month.
     for (
       let day = Date.UTC(year, 8, 1);
       day < Date.UTC(year, 10, 1);
@@ -93,7 +83,6 @@ function calendar(year: number): readonly Window[] {
     return (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
   };
   const sunday = easter(year);
-  // Umi no Hi, the weekend ending on July's third Monday.
   const monday = 15 + ((8 - new Date(Date.UTC(year, 6, 1)).getUTCDay()) % 7);
   const moon = moonViewing(year);
   const events: Window[] = [
@@ -103,8 +92,6 @@ function calendar(year: number): readonly Window[] {
   ];
   if (moon !== undefined)
     events.push([code(moon - dayMs), code(moon + dayMs), "tanuki"]);
-  // Playback and upcoming hints only need two years. Cache civil dates,
-  // never local timestamps, so a time-zone change needs no invalidation.
   if (years.size === 2) years.delete(years.keys().next().value!);
   years.set(year, events);
   return events;
@@ -131,9 +118,11 @@ export function celebrationWindow(
     const event = calendar(year).find((row) => row.includes(id));
     if (!event) continue;
     const [from, through] = event;
-    // Subtract one millisecond from the next local midnight, not a fixed
-    // number of hours from the start. A DST transition may fall inside.
-    const end = new Date(year, Math.floor(through / 100) - 1, through % 100 + 1);
+    const end = new Date(
+      year,
+      Math.floor(through / 100) - 1,
+      (through % 100) + 1,
+    );
     end.setTime(end.getTime() - 1);
     if (end < now) continue;
     const start = new Date(year, Math.floor(from / 100) - 1, from % 100);
@@ -141,8 +130,6 @@ export function celebrationWindow(
   }
 }
 
-// The holiday costume occupies the alternative slot, never the 9% special
-// or 1% secret. Tickets keep the original roll for when the event expires.
 export function costume(
   rider: Rider,
   active: ReadonlySet<Passenger>,
