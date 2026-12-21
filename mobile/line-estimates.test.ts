@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { plan, stamp } from "./src/sync";
 
-const reference =
-  "[00:03]A\n[00:07]<00:07>B <00:08.20>two\n[00:13]C\n[00:18]D";
+const reference = "[00:03]A\n[00:07]<00:07>B <00:08.20>two\n[00:13]C\n[00:18]D";
 
 test("a partial LRC uses the matching clock without replacing manual anchors", () => {
   const p = plan("[00:03.10]A\nB two\n[00:12.90]C\nD", 30000, reference);
@@ -26,12 +25,16 @@ test("two independent anchors confirm an alternate lead-in, including word times
 
 test("two identical clock offsets also shift words at and below 1.5 seconds", () => {
   for (const delta of [-1501, -1500, -1000, 1000, 1500, 1501]) {
-    const raw = stamp(3000 + delta) + "A\nB two\n" + stamp(13000 + delta) + "C\nD";
+    const raw =
+      stamp(3000 + delta) + "A\nB two\n" + stamp(13000 + delta) + "C\nD";
     const p = plan(raw, 30000, reference);
     expect(p.rows.map((l) => l.ms)).toEqual(
       [3000, 7000, 13000, 18000].map((ms) => ms + delta),
     );
-    expect(p.rows[1].marks?.map((m) => m.ms)).toEqual([7000 + delta, 8200 + delta]);
+    expect(p.rows[1].marks?.map((m) => m.ms)).toEqual([
+      7000 + delta,
+      8200 + delta,
+    ]);
   }
 });
 
@@ -56,10 +59,7 @@ test("an isolated nearby anchor or inconsistent differences do not shift the ref
 });
 
 test("conflicting timings or an unconfirmed shift leave the paste alone", () => {
-  for (const raw of [
-    "[00:07]A\nB two\n[00:23]C\nD",
-    "[00:10]A\nB two\nC\nD",
-  ]) {
+  for (const raw of ["[00:07]A\nB two\n[00:23]C\nD", "[00:10]A\nB two\nC\nD"]) {
     const p = plan(raw, 30000, reference);
     expect(p).toEqual(plan(raw, 30000));
     expect(p.estimated).toBe(true);

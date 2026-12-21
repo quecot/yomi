@@ -40,7 +40,9 @@ test("two 180 ms groups are the minimum and the cut respects the original graphe
 
 test("duplicate or approximate boundaries and enhanced sources disable new estimates", () => {
   for (const change of [
-    { estimated: true }, { ms: 400 }, { marks: [{ at: 3, ms: 230 }] },
+    { estimated: true },
+    { ms: 400 },
+    { marks: [{ at: 3, ms: 230 }] },
   ]) {
     const rows = reply("ya ya");
     Object.assign(rows[0], change);
@@ -80,12 +82,21 @@ test("short words alone cannot establish the rhythm of a long reply", () => {
   expect(check(rows, 4)).toBeUndefined();
   rows[4].text = "stars shine bright";
   expect(check(rows, 4)).toBeUndefined();
-  const es = parseLrc("[00:00]yo tengo una casa\n[00:02]el sol en el cielo\n[00:04]y tú vas\n[00:06.8]para mí");
+  const es = parseLrc(
+    "[00:00]yo tengo una casa\n[00:02]el sol en el cielo\n[00:04]y tú vas\n[00:06.8]para mí",
+  );
   expect(check(es, 2)).toBeUndefined();
 });
 
 test("repeated sounds and backing vocals are not proof of regular spacing", () => {
-  for (const text of ["la-la-la", "ららら", "la-ra-la", "(la-la-la)", "ッッッ", "（ららら）"]) {
+  for (const text of [
+    "la-la-la",
+    "ららら",
+    "la-ra-la",
+    "(la-la-la)",
+    "ッッッ",
+    "（ららら）",
+  ]) {
     const rows = repeated(text, 2600);
     rows[1].text = "under the stars";
     expect(check(rows, 4)).toBeUndefined();
@@ -117,7 +128,7 @@ test("doubling a regular interval alone cannot confirm a longer phrase", () => {
   rows[6].text = "一阵 微风吹过月光落在河边";
   expect(check(rows, 6)).toBeUndefined();
   rows[6].text = "一阵微风吹过 月光落在河边";
-  rows.forEach((r, i) => r.ms = i * 4400);
+  rows.forEach((r, i) => (r.ms = i * 4400));
   expect(check(rows, 6)).toBeUndefined();
 });
 

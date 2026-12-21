@@ -25,7 +25,8 @@ function fixture(mode = "scenery") {
   const root = doc.getElementById("progress")! as unknown as HTMLElement;
   const sheet = doc.querySelector("dialog")!;
   const footer = doc.querySelector("footer")!;
-  root.getBoundingClientRect = () => new win.DOMRect(0, 600, 400, 44) as DOMRect;
+  root.getBoundingClientRect = () =>
+    new win.DOMRect(0, 600, 400, 44) as DOMRect;
   const car = { left: 30, top: 60, rail: 400, width: 400, nose: 291, scale: 1 };
   const playback = { position: 109000, duration: 218001, taps: 0 };
   const commands: number[] = [];
@@ -38,25 +39,52 @@ function fixture(mode = "scenery") {
     seek: (ms) => commands.push(ms),
   });
   scrubber.update(playback.position);
-  lyricTap(scroller, () => !sheet.open && box.classList.contains("scenery"), () => playback.taps++);
+  lyricTap(
+    scroller,
+    () => !sheet.open && box.classList.contains("scenery"),
+    () => playback.taps++,
+  );
   const gesture = trainDrag(scroller, box, scrubber, () => ({
     carriage: () => car,
     hold: (x) => noses.push(x),
   }));
   function point(
-    type: string, x: number, y = 420,
+    type: string,
+    x: number,
+    y = 420,
     options: ConstructorParameters<typeof win.PointerEvent>[1] = {},
     target = scroller,
   ) {
     const event = new win.PointerEvent(type, {
-      bubbles: true, cancelable: true,
-      pointerType: "touch", pointerId: 4, isPrimary: true,
-      button: 0, clientX: x, clientY: y, ...options,
+      bubbles: true,
+      cancelable: true,
+      pointerType: "touch",
+      pointerId: 4,
+      isPrimary: true,
+      button: 0,
+      clientX: x,
+      clientY: y,
+      ...options,
     });
     target.dispatchEvent(event as unknown as Event);
     return event;
   }
-  return { point, doc, playback, commands, previews, noses, scrubber, gesture, car, root, box, scroller, sheet, footer };
+  return {
+    point,
+    doc,
+    playback,
+    commands,
+    previews,
+    noses,
+    scrubber,
+    gesture,
+    car,
+    root,
+    box,
+    scroller,
+    sheet,
+    footer,
+  };
 }
 
 test("grabbing a window anchors the preview, moves the train, and seeks only on release", () => {
@@ -96,7 +124,11 @@ test("taps return to the lyrics, vertical pulls and touches off the train never 
   f.point("pointerup", 329);
   f.point("click", 329, 420, { detail: 1 });
   expect(f.playback.taps).toBe(1);
-  for (const [x, y] of [[70, 420], [200, 310], [200, 515]]) {
+  for (const [x, y] of [
+    [70, 420],
+    [200, 310],
+    [200, 515],
+  ]) {
     f.point("pointerdown", x, y);
     f.point("pointerup", x + 40, y);
   }
@@ -119,8 +151,17 @@ test("a drag delivered only at release suppresses the compatibility click, then 
 
 test("desktop coordinates and both endpoints work with a hidden footer and no pointer capture", () => {
   const f = fixture("instrumental");
-  Object.assign(f.car, { left: 0, top: 0, rail: 804, width: 1920, scale: 2, nose: 700 });
-  f.scroller.setPointerCapture = () => { throw Error("unavailable"); };
+  Object.assign(f.car, {
+    left: 0,
+    top: 0,
+    rail: 804,
+    width: 1920,
+    scale: 2,
+    nose: 700,
+  });
+  f.scroller.setPointerCapture = () => {
+    throw Error("unavailable");
+  };
   const mouse = { pointerType: "mouse" };
   f.point("pointermove", 1300, 720, mouse);
   expect(f.scroller.hasAttribute("data-train-hover")).toBe(true);
@@ -135,7 +176,9 @@ test("desktop coordinates and both endpoints work with a hidden footer and no po
 
 test("an uncaptured drag outside the scene cannot also bring back lyrics on a follow-up click", () => {
   const f = fixture();
-  f.scroller.setPointerCapture = () => { throw Error("unavailable"); };
+  f.scroller.setPointerCapture = () => {
+    throw Error("unavailable");
+  };
   const mouse = { pointerType: "mouse", buttons: 1 };
   f.point("pointerdown", 200, 420, mouse);
   f.point("pointermove", 500, 410, mouse, f.root);
@@ -159,10 +202,11 @@ test("a release on the window commits just once, and a lost mouse release cannot
   expect(f.scroller.hasPointerCapture(4)).toBe(false);
   f.point("pointerup", 282, 420, released);
   expect(f.commands).toEqual([182000]);
-  f.scroller.setPointerCapture = () => { throw Error("unavailable"); };
+  f.scroller.setPointerCapture = () => {
+    throw Error("unavailable");
+  };
   f.point("pointerdown", 200, 420, mouse);
   f.point("pointermove", 260, 420, mouse);
-  // The mouse button was released outside the browser.
   f.point("pointermove", 280, 420, released);
   expect(f.box.querySelector(".rail-seek")?.textContent).toBeUndefined();
   f.point("pointerdown", 210, 420, mouse);
@@ -177,10 +221,14 @@ test("Escape cancels an off-scene drag and a fresh press supersedes an orphaned 
   const mouse = { pointerType: "mouse", buttons: 1 };
   const released = { pointerType: "mouse", buttons: 0 };
   const view = f.doc.defaultView!;
-  f.scroller.setPointerCapture = () => { throw Error("unavailable"); };
+  f.scroller.setPointerCapture = () => {
+    throw Error("unavailable");
+  };
   f.point("pointerdown", 200, 420, mouse);
   f.point("pointermove", 500, 415, mouse, f.root);
-  f.doc.dispatchEvent(new view.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  f.doc.dispatchEvent(
+    new view.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
   f.point("pointerup", 510, 420, released, f.root);
   f.point("click", 200, 420, { ...released, detail: 1 });
   expect(f.playback.taps).toBe(0);
@@ -197,7 +245,12 @@ test("Escape cancels an off-scene drag and a fresh press supersedes an orphaned 
 
 test("only an active full panorama responds, and cancelling cannot seek a replacement song", () => {
   const f = fixture();
-  for (const mode of ["backdrop", "backdrop plain", "looking", "instrumental looking"]) {
+  for (const mode of [
+    "backdrop",
+    "backdrop plain",
+    "looking",
+    "instrumental looking",
+  ]) {
     f.box.className = "rail-scene visible " + mode;
     f.point("pointerdown", 200);
     f.point("pointerup", 300);
@@ -272,7 +325,11 @@ test("only the first pointer can seek when the progress bar and train are touche
     f.point("pointermove", 259, 420, {}, first);
     const before = f.previews.slice();
     for (const isPrimary of [false, true]) {
-      const other = { pointerId: 7, isPrimary, pointerType: isPrimary ? "pen" : "touch" };
+      const other = {
+        pointerId: 7,
+        isPrimary,
+        pointerType: isPrimary ? "pen" : "touch",
+      };
       f.point("pointerdown", 200, 420, other, second);
       f.point("pointermove", 100, 420, other, second);
       f.point("pointerup", 10, 420, other, second);
@@ -280,8 +337,12 @@ test("only the first pointer can seek when the progress bar and train are touche
       expect(f.commands).toEqual([]);
     }
     f.point("pointerup", 259, 420, {}, first);
-    expect(f.commands).toEqual([trainFirst ? 159000 : Math.round(259 / 400 * 218001)]);
-    expect(f.scroller.hasPointerCapture(4) || f.root.hasPointerCapture(4)).toBe(false);
+    expect(f.commands).toEqual([
+      trainFirst ? 159000 : Math.round((259 / 400) * 218001),
+    ]);
+    expect(f.scroller.hasPointerCapture(4) || f.root.hasPointerCapture(4)).toBe(
+      false,
+    );
   }
 });
 
@@ -298,7 +359,9 @@ test("the panorama stays steady through a paused drag and the carriage eases bac
     const release = trip.frame(96000, 120000, 400, 100, still, false);
     expect(release.nose).toBe(still ? initial.nose : preview.nose);
     const settled = trip.frame(96000, 120000, 400, 500, still, false);
-    expect(settled.nose).toBe(still ? initial.nose : trainPosition(400, 96, 120));
+    expect(settled.nose).toBe(
+      still ? initial.nose : trainPosition(400, 96, 120),
+    );
     expect(settled.distance).toBe(initial.distance);
     expect(settled.car).toBe(initial.car);
   }
@@ -314,7 +377,9 @@ for (const from of ["train", "progress bar"]) {
       const initial = frame(60100, 0);
       if (from === "train") trip.hold(341);
       const preview = frame(110000, 80, true);
-      expect(preview.nose).toBe(from === "train" ? 341 : trainPosition(400, 110, 120));
+      expect(preview.nose).toBe(
+        from === "train" ? 341 : trainPosition(400, 110, 120),
+      );
       expect(preview.distance).toBe(initial.distance);
       expect(preview.t).toBe(initial.t);
       const release = frame(110000, 80);
@@ -324,11 +389,17 @@ for (const from of ["train", "progress bar"]) {
       expect(cruising.nose).toBeCloseTo(trainPosition(400, 110.6, 120), 6);
       const verified = frame(110633 + skew, 713);
       expect(verified.time - cruising.time).toBeCloseTo(0.033, 6);
-      expect(verified.distance - cruising.distance).toBeCloseTo(0.033 * cruise, 6);
+      expect(verified.distance - cruising.distance).toBeCloseTo(
+        0.033 * cruise,
+        6,
+      );
       expect(verified.t - cruising.t).toBeCloseTo(0.033, 6);
       expect(verified.car).toBe(initial.car);
       const settled = frame(110933 + skew, 1013);
-      expect(settled.nose).toBeCloseTo(trainPosition(400, 110.933 + skew / 1000, 120), 6);
+      expect(settled.nose).toBeCloseTo(
+        trainPosition(400, 110.933 + skew / 1000, 120),
+        6,
+      );
     }
   });
 }

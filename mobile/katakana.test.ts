@@ -52,16 +52,37 @@ test("Japanese songs have no single Latin language, and unknown songs stay untou
 
 test("English refrains and words inside Japanese keep their original line positions", () => {
   const lines = [
-    "星の夜", "I love you", "君と Happy Birthday", "[Music]", "Fly high!",
-    "Kimi no na wa", "夜の空, hello!", "I love you", "♪", "あした",
+    "星の夜",
+    "I love you",
+    "君と Happy Birthday",
+    "[Music]",
+    "Fly high!",
+    "Kimi no na wa",
+    "夜の空, hello!",
+    "I love you",
+    "♪",
+    "あした",
   ];
   expect(katakanaPlan(lines)).toEqual({
     language: "en",
-    lines: ["", lines[1], lines[2], "", lines[4], "", lines[6], lines[7], "", ""],
+    lines: [
+      "",
+      lines[1],
+      lines[2],
+      "",
+      lines[4],
+      "",
+      lines[6],
+      lines[7],
+      "",
+      "",
+    ],
   });
   expect(katakanaPlan(["星の夜", "さようなら", "♪"])).toBeUndefined();
   expect(katakanaPlan(["カタカナ", "Kimi no koe", "La la la"])).toBeUndefined();
-  expect(katakanaPlan(["いつも", "Ｓｔａｙ ｗｉｔｈ ｍｅ"])?.lines[1]).toBe("Ｓｔａｙ ｗｉｔｈ ｍｅ");
+  expect(katakanaPlan(["いつも", "Ｓｔａｙ ｗｉｔｈ ｍｅ"])?.lines[1]).toBe(
+    "Ｓｔａｙ ｗｉｔｈ ｍｅ",
+  );
   expect(readings("君と Happy Birthday", "en")).toBe("ハッピー バースデー");
   expect(readings("🎵君にLoveを、夜にＬＯＶＥを", "en")).toBe("ラブ ラブ");
   expect(readings("君にQzxwprltを 123", "en")).toBe("");
@@ -71,16 +92,26 @@ test("both dictionaries share offsets without renumbering a corrected kanji", ()
   const raw = "🎵君とI'm here、東京！";
   const kana = katakanaSegments(raw, "en", englishKatakana);
   const native = [
-    { text: "🎵" }, { text: "君", reading: "きみ" }, { text: "と" },
-    { text: "I" }, { text: "'" }, { text: "m here、" },
-    { text: "東京", reading: "とうきょう" }, { text: "！" },
+    { text: "🎵" },
+    { text: "君", reading: "きみ" },
+    { text: "と" },
+    { text: "I" },
+    { text: "'" },
+    { text: "m here、" },
+    { text: "東京", reading: "とうきょう" },
+    { text: "！" },
   ];
   const spans = readingSpans(native, kana);
-  expect(spans.map((s) => raw.slice(s.start, s.start + s.text.length)))
-    .toEqual(["君", "I'm", "here", "東京"]);
+  expect(spans.map((s) => raw.slice(s.start, s.start + s.text.length))).toEqual(
+    ["君", "I'm", "here", "東京"],
+  );
   expect(spans.map((s) => s.token)).toEqual([1, undefined, undefined, 6]);
-  expect(readingSpans(native)).toEqual(spans.filter((s) => s.token !== undefined));
-  expect(readingSpans(undefined, kana)).toEqual(spans.filter((s) => s.token === undefined));
+  expect(readingSpans(native)).toEqual(
+    spans.filter((s) => s.token !== undefined),
+  );
+  expect(readingSpans(undefined, kana)).toEqual(
+    spans.filter((s) => s.token === undefined),
+  );
 });
 
 test("singable Spanish digraphs, accents, soft consonants and silent letters", () => {

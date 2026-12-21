@@ -100,10 +100,11 @@ test("a touch on the timeline cannot also activate a nearby control on iOS", () 
   const f = fixture();
   const other = f.doc.createElement("button");
   f.doc.body.append(other);
-  const touchEnd = () => new f.win.Event("touchend", {
-    bubbles: true,
-    cancelable: true,
-  });
+  const touchEnd = () =>
+    new f.win.Event("touchend", {
+      bubbles: true,
+      cancelable: true,
+    });
   f.pointer("pointerdown", 220);
   f.pointer("pointerup", 220);
   expect(f.root.dispatchEvent(touchEnd())).toBe(false);
@@ -225,16 +226,17 @@ test("neither drag surface previews a seek while the old track is leaving", () =
   expect(f.root.hasPointerCapture(21)).toBe(false);
   expect(f.root.hasAttribute("data-scrubbing")).toBe(false);
   const train = f.doc.createElement("div");
-  expect(f.startDrag(
-    train as unknown as HTMLElement,
-    down as unknown as PointerEvent,
-    () => 140000,
-  )).toBeUndefined();
+  expect(
+    f.startDrag(
+      train as unknown as HTMLElement,
+      down as unknown as PointerEvent,
+      () => 140000,
+    ),
+  ).toBeUndefined();
   f.pointer("pointermove", 260);
   f.pointer("pointerup", 260);
   expect(f.previews).toEqual([]);
   expect(f.commands).toEqual([]);
-  // The current clock remains visible until the next track arrives.
   f.update(40000);
   expect(f.bar.style.transform).toBe("scaleX(0.2)");
   skipping = false;
@@ -266,8 +268,6 @@ test("a duration correction cannot repaint the cancelled preview for one frame",
   f.pointer("pointerdown", 220);
   f.pointer("pointermove", 340);
   expect(f.previews.at(-1)).toBe(160000);
-  // A remote sample adjusts the duration between two animation frames.
-  // The outer paint already read scrubAt before update cancels the drag.
   f.playback.position = 37500;
   f.playback.duration = 150000;
   f.update(150000);

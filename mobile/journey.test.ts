@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { saveGlobals } from "./test-helpers/globals";
 import type { Arrival } from "./src/passengers/encounter";
 import {
   carriageWidth,
@@ -158,12 +159,8 @@ test("tempo controls scenery speed without teleporting on late metadata", () => 
 });
 
 function journeyCanvas() {
-  const attrs = ["window", "document", "Path2D"] as const;
-  const saved = attrs.map((k) =>
-    Object.getOwnPropertyDescriptor(globalThis, k),
-  );
+  const restore = saveGlobals(["window", "document", "Path2D"]);
   let paints = 0;
-  // Count draws of the cached panorama rather than testing a particular palette.
   const canvas = (primary = false): any => {
     const el = {
       clientWidth: 393,
@@ -204,15 +201,12 @@ function journeyCanvas() {
     value: class {},
   });
   return {
-    canvas, doc,
-    get paints() { return paints; },
-    restore() {
-      attrs.forEach((key, i) =>
-        saved[i]
-          ? Object.defineProperty(globalThis, key, saved[i]!)
-          : Reflect.deleteProperty(globalThis, key),
-      );
+    canvas,
+    doc,
+    get paints() {
+      return paints;
     },
+    restore,
   };
 }
 
@@ -251,8 +245,6 @@ test("hidden, paused, reduced-motion and disposed scenes avoid unnecessary work"
     paint(6500);
     expect([view.paints, requests]).toEqual([3, 1]);
 
-    // A cue can change the landscape even at a fixed playhead. A
-    // scrub through a transition must land on the requested season.
     const backdrop = journey(display, "b".repeat(22), undefined, "spring");
     const count = view.paints;
     backdrop.paint(7000, 182000, true, false, false, false, "spring");
@@ -284,7 +276,8 @@ test("the same returning rider lights the backing train and only gets a seal in 
   view.doc.hidden = false;
   const id = "t".repeat(22);
   const rider = { id: "kappa", look: 3, side: "right" } as const;
-  let now = 1000, visits = 0;
+  let now = 1000,
+    visits = 0;
   const clock = spyOn(performance, "now").mockImplementation(() => now);
   const scene = journey(view.canvas(true), id, undefined, "spring", () => {
     visits++;
@@ -292,13 +285,32 @@ test("the same returning rider lights the backing train and only gets a seal in 
   });
   try {
     scene.confirm(id, undefined, "spring");
-    scene.adopt(id, { left: { id: "cat", look: 0 }, right: rider, paint: 0, coat: 0 });
+    scene.adopt(id, {
+      left: { id: "cat", look: 0 },
+      right: rider,
+      paint: 0,
+      coat: 0,
+    });
     const tick = (full = false) => {
       now += 100;
-      return scene.paint(60000 + now, 180000, false, true, false, false, "spring", true, full);
+      return scene.paint(
+        60000 + now,
+        180000,
+        false,
+        true,
+        false,
+        false,
+        "spring",
+        true,
+        full,
+      );
     };
     for (let i = 0; i < 9; i++) expect(tick()).toBeUndefined();
-    expect(tick()?.cue).toMatchObject({ sides: 0, reunion: rider, backdrop: true });
+    expect(tick()?.cue).toMatchObject({
+      sides: 0,
+      reunion: rider,
+      backdrop: true,
+    });
     expect(tick(true)).toBeUndefined();
     expect(tick()?.cue.reunion).toEqual(rider);
     for (let i = 0; i < 18; i++) tick();
@@ -318,9 +330,9 @@ for (const still of [false, true]) {
     const display = view.canvas(true);
     const id = "m".repeat(22);
     const arrivals: Arrival[] = [];
-    let time = 1000, position = 60000;
+    let time = 1000,
+      position = 60000;
     const clock = spyOn(performance, "now").mockImplementation(() => time);
-    // Keep the daylight cache from expiring in the middle of a parked frame.
     const wall = spyOn(Date, "now").mockReturnValue(+new Date(2026, 5, 14, 12));
     const scene = journey(display, id, undefined, "summer", (arrival) => {
       arrivals.push(arrival);
@@ -331,7 +343,16 @@ for (const still of [false, true]) {
       for (let i = 0; i < frames; i++) {
         time += 100;
         if (playing) position += 100;
-        scene.paint(position, 180000, still, playing, false, false, "summer", !modalOpen);
+        scene.paint(
+          position,
+          180000,
+          still,
+          playing,
+          false,
+          false,
+          "summer",
+          !modalOpen,
+        );
       }
       expect(display.hidden).toBe(false);
       return scene.carriage()!.nose;
@@ -349,15 +370,12 @@ for (const still of [false, true]) {
       }
       expect(arrivals).toBeEmpty();
 
-      // The train brakes while covered and remains parked after closing.
       const stopped = tick(18, true, false);
       const parked = view.paints;
       expect(tick(12, false, false)).toBe(stopped);
       expect(view.paints).toBe(parked);
       expect(arrivals).toBeEmpty();
 
-      // Opening a sheet partway through the 850 ms encounter must restart
-      // the visible interval without consuming the ticket or changing tracks.
       const resumed = tick(5, false);
       if (still) expect(resumed).toBe(stopped);
       else expect(resumed).toBeGreaterThan(stopped);
@@ -415,9 +433,24 @@ test("a quick play during braking keeps moving forward and seeking takes priorit
   const mid = motion(1250, 500, true);
   expect(mid.ms).toBeGreaterThan(1250);
   expect(motion(1260, 510, true).ms).toBeGreaterThan(mid.ms);
-  expect(motion(71500, 540, false, true)).toEqual({ ms: 71500, lean: 0, elapsed: 0, corrected: false });
-  expect(motion(71500, 570, false)).toEqual({ ms: 71500, lean: 0, elapsed: 0, corrected: false });
-  expect(motion(0, 600, true)).toEqual({ ms: 0, lean: 0, elapsed: 0, corrected: true });
+  expect(motion(71500, 540, false, true)).toEqual({
+    ms: 71500,
+    lean: 0,
+    elapsed: 0,
+    corrected: false,
+  });
+  expect(motion(71500, 570, false)).toEqual({
+    ms: 71500,
+    lean: 0,
+    elapsed: 0,
+    corrected: false,
+  });
+  expect(motion(0, 600, true)).toEqual({
+    ms: 0,
+    lean: 0,
+    elapsed: 0,
+    corrected: true,
+  });
 });
 
 test("the worker sends only a public track ID and caches exact matches and misses", async () => {

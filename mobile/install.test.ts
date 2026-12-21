@@ -2,9 +2,12 @@ import { expect, test } from "bun:test";
 import { Window, type HTMLElement } from "happy-dom";
 import { watchInstall } from "./src/install";
 
-const template = await Bun.file(new URL("./src/Install.astro", import.meta.url)).text();
+const template = await Bun.file(
+  new URL("./src/Install.astro", import.meta.url),
+).text();
 const ios = "Mozilla/5.0 (iPhone) Version/26.0 Mobile/15E148 Safari/604.1";
-const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.0 Safari/605.1.15";
+const mac =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.0 Safari/605.1.15";
 const key = "yomi:install";
 type Device = {
   ua?: string;
@@ -16,25 +19,37 @@ type Device = {
   seen?: "localStorage" | "sessionStorage";
 };
 
-// Use the component itself and a controllable clock. No player, network
-// access or browser permission prompt is needed to exercise these flows.
 function fixture(device: Device = {}) {
-  const win = new Window({ url: "https://yomi.example", settings: { enableImageFileLoading: false } });
+  const win = new Window({
+    url: "https://yomi.example",
+    settings: { enableImageFileLoading: false },
+  });
   const doc = win.document;
-  doc.write(device.login ? '<form><input type="password"></form>' : `
+  doc.write(
+    device.login
+      ? '<form><input type="password"></form>'
+      : `
     <div id="welcome" hidden><div id="initial"></div><div id="start" hidden></div></div>
     <dialog id="sheet"></dialog><input id="editor"><button id="play"></button>
     <div id="updates" hidden></div><div id="notice" hidden></div>
-    ${template}`);
+    ${template}`,
+  );
   const get = (id: string) => doc.getElementById(id) as HTMLElement;
-  let id = 0, prompts = 0;
+  let id = 0,
+    prompts = 0;
   const timers = new Map<number, () => void>();
-  const media = (matches: boolean) => Object.assign(new win.EventTarget(), { matches });
+  const media = (matches: boolean) =>
+    Object.assign(new win.EventTarget(), { matches });
   const queries = new Map<string, ReturnType<typeof media>>();
   if (device.seen) win[device.seen].setItem(key, "1");
   const host = {
-    self: win, top: win, document: doc, MutationObserver: win.MutationObserver, HTMLElement: win.HTMLElement,
-    AbortController: win.AbortController, addEventListener: win.addEventListener.bind(win),
+    self: win,
+    top: win,
+    document: doc,
+    MutationObserver: win.MutationObserver,
+    HTMLElement: win.HTMLElement,
+    AbortController: win.AbortController,
+    addEventListener: win.addEventListener.bind(win),
     navigator: {
       userAgent: device.ua ?? "Chrome/130.0 Safari/537.36",
       platform: device.ipad ? "MacIntel" : "",
@@ -47,9 +62,13 @@ function fixture(device: Device = {}) {
       return item;
     },
     get localStorage() {
-      if (device.storage === "quota") return {
-        getItem: () => null, setItem: () => { throw Error("quota"); },
-      };
+      if (device.storage === "quota")
+        return {
+          getItem: () => null,
+          setItem: () => {
+            throw Error("quota");
+          },
+        };
       if (device.storage) throw Error("blocked");
       return win.localStorage;
     },
@@ -61,17 +80,28 @@ function fixture(device: Device = {}) {
       timers.set(++id, callback);
       return id;
     },
-    clearTimeout(token: number) { timers.delete(token); },
+    clearTimeout(token: number) {
+      timers.delete(token);
+    },
   };
   const ready = watchInstall(host as unknown as typeof window);
   return {
-    ready, get, win, doc,
+    ready,
+    get,
+    win,
+    doc,
     visible: () => get("install")?.hidden === false,
     prompts: () => prompts,
     offer() {
-      const event = Object.assign(new win.Event("beforeinstallprompt", { cancelable: true }), {
-        prompt: async () => { prompts++; return { outcome: "dismissed" }; },
-      });
+      const event = Object.assign(
+        new win.Event("beforeinstallprompt", { cancelable: true }),
+        {
+          prompt: async () => {
+            prompts++;
+            return { outcome: "dismissed" };
+          },
+        },
+      );
       win.dispatchEvent(event);
       return event;
     },
@@ -82,7 +112,7 @@ function fixture(device: Device = {}) {
     },
     async tick() {
       await win.happyDOM.waitUntilComplete();
-      for (const [token, callback] of [...timers]) {
+      for (const [token, callback] of Array.from(timers)) {
         timers.delete(token);
         callback();
       }
@@ -116,7 +146,9 @@ test("a deferred native offer waits for Spotify and a gesture, then runs once", 
     await f.tick();
     expect(f.prompts()).toBe(1);
     expect(f.visible()).toBe(false);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("unsupported browsers stay silent and Chrome can become eligible later", async () => {
@@ -136,7 +168,9 @@ test("unsupported browsers stay silent and Chrome can become eligible later", as
     await f.tick();
     expect(f.prompts()).toBe(0);
     expect(f.visible()).toBe(false);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("iPhone and iPad guide to Home Screen, supported Mac Safari to Dock", async () => {
@@ -155,28 +189,46 @@ test("iPhone and iPad guide to Home Screen, supported Mac Safari to Dock", async
       expect(f.get("install-guide").hidden).toBe(false);
       expect(f.get("install-home").hidden).toBe(guide !== "home");
       expect(f.get("install-dock").hidden).toBe(guide !== "dock");
-      f.doc.dispatchEvent(new f.win.KeyboardEvent("keydown", { key: "Escape" }));
+      f.doc.dispatchEvent(
+        new f.win.KeyboardEvent("keydown", { key: "Escape" }),
+      );
       expect(f.visible()).toBe(false);
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   }
 });
 
 test("no guide for embedded WebViews or older Mac Safari", async () => {
-  for (const ua of [ios + " Instagram", "(iPhone) Mobile/15E148", mac.replace("26.0", "16.5")]) {
+  for (const ua of [
+    ios + " Instagram",
+    "(iPhone) Mobile/15E148",
+    mac.replace("26.0", "16.5"),
+  ]) {
     const f = fixture({ ua });
     try {
       f.ready(true);
       await f.tick();
       expect(f.visible()).toBe(false);
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   }
 });
 
 test("login, previous invitations and installed display modes are excluded", async () => {
   const devices: Device[] = [
-    { login: true }, { standalone: true },
-    { seen: "localStorage" }, { seen: "sessionStorage" },
-    ...["standalone", "minimal-ui", "fullscreen", "window-controls-overlay", "tabbed"].map(display => ({ display })),
+    { login: true },
+    { standalone: true },
+    { seen: "localStorage" },
+    { seen: "sessionStorage" },
+    ...[
+      "standalone",
+      "minimal-ui",
+      "fullscreen",
+      "window-controls-overlay",
+      "tabbed",
+    ].map((display) => ({ display })),
   ];
   for (const device of devices) {
     const f = fixture({ ua: ios, ...device });
@@ -186,7 +238,9 @@ test("login, previous invitations and installed display modes are excluded", asy
       await f.tick();
       expect(f.visible()).toBe(false);
       expect(f.prompts()).toBe(0);
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   }
 });
 
@@ -197,8 +251,12 @@ test("denied storage and write failures fall back to the tab without repeated na
       f.ready(true);
       await f.tick();
       expect(f.visible()).toBe(storage !== "none");
-      expect(f.win.sessionStorage.getItem(key)).toBe(storage === "none" ? null : "1");
-    } finally { await f.close(); }
+      expect(f.win.sessionStorage.getItem(key)).toBe(
+        storage === "none" ? null : "1",
+      );
+    } finally {
+      await f.close();
+    }
   }
 });
 
@@ -241,7 +299,9 @@ test("setup, errors, typing, sheets and updates all take precedence", async () =
     f.get("updates").hidden = true;
     await f.tick();
     expect(f.visible()).toBe(false);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("external installation or another tab cancels an invitation even during the delay", async () => {
@@ -250,13 +310,18 @@ test("external installation or another tab cancels an invitation even during the
     try {
       f.offer();
       f.ready(true);
-      if (change === "installed") f.win.dispatchEvent(new f.win.Event("appinstalled"));
+      if (change === "installed")
+        f.win.dispatchEvent(new f.win.Event("appinstalled"));
       if (change === "display") f.media("(display-mode: standalone)", true);
       if (change === "storage")
-        f.win.dispatchEvent(new f.win.StorageEvent("storage", { key, newValue: "1" }));
+        f.win.dispatchEvent(
+          new f.win.StorageEvent("storage", { key, newValue: "1" }),
+        );
       await f.tick();
       expect(f.visible()).toBe(false);
       expect(f.prompts()).toBe(0);
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   }
 });

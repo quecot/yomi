@@ -51,8 +51,6 @@ test("every selectable translation has exactly one registered catalogue", async 
   expect(Object.keys(translations).sort()).toEqual(expected);
 });
 
-// Compare the whole multiset, including any stray braces. Languages may
-// put the same parameters in a different order.
 const markers = (text: string) =>
   (text.match(/\{[^{}]*\}|[{}]/g) ?? []).sort().join("\n");
 const keys = Object.keys(translations.en) as Message[];
@@ -81,8 +79,6 @@ for (const [code, catalogue] of Object.entries(translations)) {
   });
 }
 
-// Execute the production worker's navigation handler with an offline fetch.
-// Its response must carry its own translations, with no external scripts.
 async function offlinePage() {
   type Navigation = {
     request: { mode: string };
@@ -188,8 +184,6 @@ test("the built pages have translations for every static label", async () => {
           "aria-valuetext",
         ])
           check(el.getAttribute(attr));
-        // These are bound as one phrase around a link and two localized
-        // numbers. The callback URL is deployment data, never a UI label.
         const link = el.matches("#setup p") && el.querySelector("a");
         if (link) {
           check(el.textContent.replace(link.textContent, "{link}"));
@@ -252,12 +246,15 @@ async function checkPage(html: string, profile: Profile, loginScript?: string) {
         check('label[for="pass"]', "Contraseña");
         check("#clave", "Contraseña incorrecta");
         check('form[action="/login"] button', "Entrar");
-        check('.privacy-link span', "Política de privacidad");
-        check('#sheet-title', "Tu privacidad");
-        check('.privacy-sections summary span', "Qué recibe Yomi de Spotify");
-        expect(document.querySelectorAll(".privacy-sections details")).toHaveLength(5);
-        expect(document.querySelector("#close")?.getAttribute("aria-label"))
-          .toBe(expected === "es" ? "Cerrar" : translations[expected].Cerrar);
+        check(".privacy-link span", "Política de privacidad");
+        check("#sheet-title", "Tu privacidad");
+        check(".privacy-sections summary span", "Qué recibe Yomi de Spotify");
+        expect(
+          document.querySelectorAll(".privacy-sections details"),
+        ).toHaveLength(5);
+        expect(
+          document.querySelector("#close")?.getAttribute("aria-label"),
+        ).toBe(expected === "es" ? "Cerrar" : translations[expected].Cerrar);
       } else {
         check("#offline", "Sin conexión");
         check('#retry[href="/"]', "Reintentar");

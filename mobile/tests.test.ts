@@ -8,12 +8,20 @@ import {
   instrumentalVersion,
 } from "./src/timing";
 import { lrclibLrc } from "./sources";
+import { encode, plan, validTiming, originalText } from "./src/sync";
+import { playbackCommand } from "./commands";
+import { bandcampURL } from "./sources";
 
 test("LRCLIB strips timestamp padding without losing pauses, spacing or reading keys", () => {
-  const raw = "[offset:+50]\r\n[01:35.40] Left  aligned \r\n[01:41.32] \r\n[01:52.13][02:01.00]\u00a0Next line\t\r\n[02:10.00] 東京";
+  const raw =
+    "[offset:+50]\r\n[01:35.40] Left  aligned \r\n[01:41.32] \r\n[01:52.13][02:01.00]\u00a0Next line\t\r\n[02:10.00] 東京";
   const cleaned = lrclibLrc(raw)!;
   expect(parseLrc(cleaned).map((row) => row.text)).toEqual([
-    "Left  aligned", "", "Next line", "Next line", " 東京",
+    "Left  aligned",
+    "",
+    "Next line",
+    "Next line",
+    " 東京",
   ]);
   expect(parseLrc(cleaned).map((row) => row.ms)).toEqual(
     parseLrc(raw).map((row) => row.ms),
@@ -106,10 +114,10 @@ test("an instrumental needs explicit evidence for the same recording", () => {
     expect(instrumentalVersion(title)).toBe(false);
 });
 test("production dictionary, punctuation and mixed lyrics without network", async () => {
-  // A previous build's hashed dictionary can still be present in dist.
   const app = await Bun.file("dist/app.js").text();
   const dictionary = app.match(/\/kana-[a-z0-9]+\.js\b/)?.[0];
-  if (!dictionary) throw new Error("No Japanese dictionary in the production app");
+  if (!dictionary)
+    throw new Error("No Japanese dictionary in the production app");
   const w = new Worker("./dist" + dictionary);
   try {
     const lines = [
@@ -134,9 +142,6 @@ test("production dictionary, punctuation and mixed lyrics without network", asyn
     w.terminate();
   }
 }, 20000);
-import { encode, plan } from "./src/sync";
-import { playbackCommand } from "./commands";
-import { bandcampURL } from "./sources";
 test("copied lyrics keep their words and match repeated choruses", () => {
   const ref = "[00:03]光\n[00:10]大好き\n[00:15]光\n[00:24]最後";
   const result = plan("光！\n大好き\n光\n最後", 30000, ref);
@@ -193,7 +198,6 @@ test("Bandcamp extraction verifies the artist and duration and reads line breaks
     globalThis.fetch = original;
   }
 });
-import { validTiming, originalText } from "./src/sync";
 
 test("playback skips pasted credits but does not discard sung titles or timed lines", () => {
   const raw =

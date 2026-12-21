@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { withGlobals } from "./test-helpers/globals";
 import { Window } from "happy-dom";
 import { passportEdition } from "./generated/site";
 import { encounters } from "./src/passenger-notice";
@@ -126,11 +127,13 @@ test("the return animation is transient, stays still with reduced motion and nev
 
 test("reunions leave large sleeves alone and keep the thumbnail spark on screen", () => {
   const gradient = { addColorStop() {} };
-  let frame: number[] = [];
+  let frame: number[];
   let upperEdge = Infinity;
   const pen = new Proxy(
     {
-      roundRect(...bounds: number[]) { frame = bounds; },
+      roundRect(...bounds: number[]) {
+        frame = bounds;
+      },
       createLinearGradient: () => gradient,
       createRadialGradient(...args: number[]) {
         const [, , , , y, radius] = args;
@@ -157,7 +160,11 @@ test("reunions leave large sleeves alone and keep the thumbnail spark on screen"
         continue;
       }
       expect(frame).toEqual([
-        -width / 2 - 1, -height / 2 - 1, width + 2, height + 2, radius + 1,
+        -width / 2 - 1,
+        -height / 2 - 1,
+        width + 2,
+        height + 2,
+        radius + 1,
       ]);
       expect(pen.lineWidth).toBeLessThanOrEqual(2);
     }
@@ -178,160 +185,191 @@ test("the two halves open their own tickets and keep the other portrait reachabl
       disableIframePageLoading: true,
     },
   });
-  const prior = new Map<string, PropertyDescriptor | undefined>();
   try {
-    for (const [name, value] of Object.entries({
-      window: win,
-      document: win.document,
-      localStorage: win.localStorage,
-    })) {
-      prior.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
-      Object.defineProperty(globalThis, name, { configurable: true, value });
-    }
-    const doc = win.document;
-    doc.write(
-      (await Bun.file("dist/index.html").text()).replace(
-        /<script[^>]*><\/script>/g,
-        "",
-      ),
-    );
-    const get = (id: string) => doc.getElementById(id)!;
-    const sheet = get("sheet") as unknown as HTMLDialogElement;
-    const modal = sheets(sheet);
-    const writes: Encounter[][] = [];
-    const unseen = new Set<string>();
-    let version = 0;
-    let folds = 0;
-    const album = passport(
-      sheet,
-      modal,
-      { matches: true } as MediaQueryList,
-      async ({ entries, read = [] }) => {
-        if (entries.length) writes.push(entries);
-        for (const entry of entries) unseen.add(keyOf(entry));
-        for (const key of read) unseen.delete(key);
-        if (entries.length || read.length) version++;
-        return { edition: passportEdition, version, entries, unread: [...unseen] };
+    await withGlobals(
+      { window: win, document: win.document, localStorage: win.localStorage },
+      async () => {
+        const doc = win.document;
+        doc.write(
+          (await Bun.file("dist/index.html").text()).replace(
+            /<script[^>]*><\/script>/g,
+            "",
+          ),
+        );
+        const get = (id: string) => doc.getElementById(id)!;
+        const sheet = get("sheet") as unknown as HTMLDialogElement;
+        const modal = sheets(sheet);
+        const writes: Encounter[][] = [];
+        const unseen = new Set<string>();
+        let version = 0;
+        let folds = 0;
+        const album = passport(
+          sheet,
+          modal,
+          { matches: true } as MediaQueryList,
+          async ({ entries, read = [] }) => {
+            if (entries.length) writes.push(entries);
+            for (const entry of entries) unseen.add(keyOf(entry));
+            for (const key of read) unseen.delete(key);
+            if (entries.length || read.length) version++;
+            return {
+              edition: passportEdition,
+              version,
+              entries,
+              unread: [...unseen],
+            };
+          },
+          () => {
+            folds++;
+          },
+        );
+        album.resume();
+        await Promise.resolve();
+        const song = {
+          ...gold,
+          id: gold.track,
+          playing: true,
+          position: 1,
+          album: "",
+          image: "",
+          duration: 123000,
+        };
+        const arrival: Arrival = {
+          id: gold.track,
+          paint: 2,
+          at: now,
+          season: "spring",
+          riders: [cat, gold].map(({ id, look, side }) => ({ id, look, side })),
+        };
+        const card = get("ride-ticket");
+        expect(album.capture(arrival, { ...song, playing: false })).toBe(0);
+        expect(folds).toBe(0);
+        expect(album.capture(arrival, song)).toBe(3);
+        expect(folds).toBe(1);
+        expect(doc.querySelector("header .song + nav")).toBeTruthy();
+        expect(
+          doc.querySelectorAll("nav #ride-peeks button:not([hidden])"),
+        ).toHaveLength(2);
+        expect(get("ride-unread").textContent).toBe("2 diseños por ver");
+        expect(card.hidden).toBeFalse();
+        expect(card.querySelectorAll("button")).toHaveLength(2);
+        expect(card.querySelectorAll("small")[1].textContent).toBe(
+          "Nuevo pasajero",
+        );
+        const right = card.querySelectorAll("button")[1];
+        right.click();
+        expect(modal.active()).toBe("passenger");
+        expect(get("sheet-title").textContent).toBe("Kappa");
+        expect(get("trip-title").textContent).toBe(gold.title);
+        expect(get("designs").children[3].getAttribute("aria-pressed")).toBe(
+          "true",
+        );
+        expect(get("open-passport").hasAttribute("data-new-ride")).toBeTrue();
+        expect(get("ride-peek-2").hidden).toBeTrue();
+        expect(get("ride-peek").hidden).toBeFalse();
+        expect(card.hidden).toBeTrue();
+        modal.finish();
+        await Bun.sleep(5);
+        expect(folds).toBe(1);
+        get("ride-peek").click();
+        expect(get("sheet-title").textContent).not.toBe("Kappa");
+        expect(get("open-passport").hasAttribute("data-new-ride")).toBeFalse();
+        expect(folds).toBe(1);
+        modal.finish();
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toHaveLength(2);
+        await Bun.sleep(2);
+        expect(unseen.size).toBe(0);
+        expect(folds).toBe(2);
+        const next = { ...song, id: "b".repeat(22) };
+        const early = {
+          ...arrival,
+          id: next.id,
+          at: now + 5000,
+          riders: [{ ...arrival.riders[0], look: 2 }, arrival.riders[1]],
+        };
+        expect(album.capture(early, next)).toBe(0);
+        expect(writes).toHaveLength(1);
+        expect(
+          album.capture({ ...arrival, id: next.id, at: now + 61000 }, next),
+        ).toEqual(arrival.riders[1]);
+        expect(get("ride-ticket").hidden).toBeTrue();
+        expect(get("ride-peek").hidden).toBeTrue();
+        expect(writes).toHaveLength(1);
+        expect(folds).toBe(2);
+        expect(album.capture({ ...early, at: now + 121000 }, next)).toBe(1);
+        expect(folds).toBe(3);
+        expect(card.querySelector("small")?.textContent).toBe("Nuevo diseño");
+        expect(card.querySelectorAll(".ride-stamp")).toHaveLength(1);
+        album.dismiss();
+        expect(
+          doc.querySelector("header")?.hasAttribute("data-new-ride"),
+        ).toBeTrue();
+        await Bun.sleep(2);
+        expect(get("ride-peek").hidden).toBeFalse();
+        album.leave();
+        expect(get("ride-peeks").hidden).toBeTrue();
+        expect(get("open-passport").hasAttribute("data-new-ride")).toBeTrue();
+        const third = { ...song, id: "c".repeat(22) };
+        const fresh = [cat, gold].map((entry) => ({
+          ...entry,
+          track: third.id,
+          look: 1,
+          at: now + 193000,
+        }));
+        const keys = ["cat:2", ...fresh.map(keyOf)];
+        album.receive({
+          edition: passportEdition,
+          version: ++version,
+          entries: fresh,
+          unread: keys,
+        });
+        album.capture({ ...early, at: now + 194000 }, next);
+        expect(folds).toBe(3);
+        expect(get("ride-peek").dataset.picture).toBe("cat:2");
+        album.leave();
+        const shared = {
+          ...arrival,
+          id: third.id,
+          at: now + 194100,
+          riders: fresh.map(({ id, look, side }) => ({ id, look, side })),
+        };
+        expect(album.capture(shared, third)).toBe(3);
+        expect(get("ride-peek-2").dataset.picture).toBe("kappa:1");
+        const left = get("ride-peek");
+        left.dispatchEvent(
+          new win.PointerEvent("pointerdown", { bubbles: true }),
+        );
+        album.receive({
+          edition: passportEdition,
+          version: ++version,
+          entries: [],
+          unread: ["cat:2", "kappa:1"],
+        });
+        left.click();
+        expect(sheet.open).toBeFalse();
+        expect(left.hidden).toBeTrue();
+        expect(get("ride-peek-2").dataset.picture).toBe("kappa:1");
+        expect(get("ride-unread").textContent).toBe("2 diseños por ver");
+        album.receive({
+          edition: passportEdition,
+          version: ++version,
+          entries: [],
+          unread: ["cat:2"],
+        });
+        expect(get("ride-peeks").hidden).toBeTrue();
+        expect(get("open-passport").hasAttribute("data-new-ride")).toBeTrue();
+        album.receive({
+          edition: passportEdition,
+          version: ++version,
+          entries: [],
+          unread: [],
+        });
+        expect(get("open-passport").hasAttribute("data-new-ride")).toBeFalse();
+        expect(folds).toBe(4);
       },
-      () => { folds++; },
     );
-    album.resume();
-    await Promise.resolve();
-    const song = {
-      ...gold,
-      id: gold.track,
-      playing: true,
-      position: 1,
-      album: "",
-      image: "",
-      duration: 123000,
-    };
-    const arrival: Arrival = {
-      id: gold.track,
-      paint: 2,
-      at: now,
-      season: "spring",
-      riders: [cat, gold].map(({ id, look, side }) => ({ id, look, side })),
-    };
-    const card = get("ride-ticket");
-    expect(album.capture(arrival, { ...song, playing: false })).toBe(0);
-    expect(folds).toBe(0);
-    expect(album.capture(arrival, song)).toBe(3);
-    expect(folds).toBe(1);
-    expect(doc.querySelector("header .song + nav")).toBeTruthy();
-    expect(doc.querySelectorAll("nav #ride-peeks button:not([hidden])")).toHaveLength(2);
-    expect(get("ride-unread").textContent).toBe("2 diseños por ver");
-    expect(card.hidden).toBeFalse();
-    expect(card.querySelectorAll("button")).toHaveLength(2);
-    expect(card.querySelectorAll("small")[1].textContent).toBe(
-      "Nuevo pasajero",
-    );
-    const right = card.querySelectorAll("button")[1];
-    right.click();
-    expect(modal.active()).toBe("passenger");
-    expect(get("sheet-title").textContent).toBe("Kappa");
-    expect(get("trip-title").textContent).toBe(gold.title);
-    expect(get("designs").children[3].getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    expect(get("open-passport").hasAttribute("data-new-ride")).toBeTrue();
-    expect(get("ride-peek-2").hidden).toBeTrue();
-    expect(get("ride-peek").hidden).toBeFalse();
-    expect(card.hidden).toBeTrue();
-    modal.finish();
-    await Bun.sleep(5);
-    expect(folds).toBe(1);
-    get("ride-peek").click();
-    expect(get("sheet-title").textContent).not.toBe("Kappa");
-    expect(get("open-passport").hasAttribute("data-new-ride")).toBeFalse();
-    expect(folds).toBe(1);
-    modal.finish();
-    expect(writes).toHaveLength(1);
-    expect(writes[0]).toHaveLength(2);
-    await Bun.sleep(2);
-    expect(unseen.size).toBe(0);
-    expect(folds).toBe(2);
-    const next = { ...song, id: "b".repeat(22) };
-    const early = {
-      ...arrival,
-      id: next.id,
-      at: now + 5000,
-      riders: [{ ...arrival.riders[0], look: 2 }, arrival.riders[1]],
-    };
-    expect(album.capture(early, next)).toBe(0);
-    expect(writes).toHaveLength(1);
-    expect(
-      album.capture({ ...arrival, id: next.id, at: now + 61000 }, next),
-    ).toEqual(arrival.riders[1]);
-    expect(get("ride-ticket").hidden).toBeTrue();
-    expect(get("ride-peek").hidden).toBeTrue();
-    expect(writes).toHaveLength(1);
-    expect(folds).toBe(2);
-    expect(album.capture({ ...early, at: now + 121000 }, next)).toBe(1);
-    expect(folds).toBe(3);
-    expect(card.querySelector("small")?.textContent).toBe("Nuevo diseño");
-    expect(card.querySelectorAll(".ride-stamp")).toHaveLength(1);
-    album.dismiss();
-    expect(
-      doc.querySelector("header")?.hasAttribute("data-new-ride"),
-    ).toBeTrue();
-    await Bun.sleep(2);
-    expect(get("ride-peek").hidden).toBeFalse();
-    album.leave();
-    expect(get("ride-peeks").hidden).toBeTrue();
-    expect(get("open-passport").hasAttribute("data-new-ride")).toBeTrue();
-    // A different device stamps two windows. The new design must be
-    // reachable on a quick return to its train, even within the cooldown.
-    const third = { ...song, id: "c".repeat(22) };
-    const fresh = [cat, gold].map(entry => ({ ...entry, track: third.id, look: 1, at: now + 193000 }));
-    const keys = ["cat:2", ...fresh.map(keyOf)];
-    album.receive({ edition: passportEdition, version: ++version, entries: fresh, unread: keys });
-    album.capture({ ...early, at: now + 194000 }, next);
-    expect(folds).toBe(3);
-    expect(get("ride-peek").dataset.picture).toBe("cat:2");
-    album.leave();
-    const shared = { ...arrival, id: third.id, at: now + 194100, riders: fresh.map(({id, look, side}) => ({id, look, side})) };
-    expect(album.capture(shared, third)).toBe(3);
-    expect(get("ride-peek-2").dataset.picture).toBe("kappa:1");
-    const left = get("ride-peek");
-    left.dispatchEvent(new win.PointerEvent("pointerdown", { bubbles: true }));
-    album.receive({ edition: passportEdition, version: ++version, entries: [], unread: ["cat:2", "kappa:1"] });
-    left.click();
-    expect(sheet.open).toBeFalse();
-    expect(left.hidden).toBeTrue();
-    expect(get("ride-peek-2").dataset.picture).toBe("kappa:1");
-    expect(get("ride-unread").textContent).toBe("2 diseños por ver");
-    album.receive({ edition: passportEdition, version: ++version, entries: [], unread: ["cat:2"] });
-    expect(get("ride-peeks").hidden).toBeTrue();
-    expect(get("open-passport").hasAttribute("data-new-ride")).toBeTrue();
-    album.receive({ edition: passportEdition, version: ++version, entries: [], unread: [] });
-    expect(get("open-passport").hasAttribute("data-new-ride")).toBeFalse();
-    expect(folds).toBe(4); // Remote reads do not close a manually opened menu.
   } finally {
     await win.happyDOM.close();
-    for (const [name, descriptor] of prior) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
   }
 });

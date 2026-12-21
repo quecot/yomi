@@ -188,7 +188,7 @@ test("imports keep the real cues separate from the preview so a recording can fi
   const preview = parseLrc(result.lrc);
   const saved = "[re:Yomi YouTube]\n" + result.raw;
   expect(plan(saved, 30000).rows).toEqual(
-    preview.map((row, i) => i % 2 ? { ...row, estimated: true } : row),
+    preview.map((row, i) => (i % 2 ? { ...row, estimated: true } : row)),
   );
   expect(preview.map((row) => row.text)).toEqual([
     "Sigo aquí",
@@ -222,7 +222,7 @@ test("the stored transcript and preview both leave room for long instrumental br
   expect(rows[7].ms).toBeGreaterThan(30000);
   expect(rows[7].ms).toBeLessThan(33000);
   expect(plan("[re:Yomi YouTube]\r\n" + result.raw, 100000).rows).toEqual(
-    rows.map((row, i) => i % 2 ? { ...row, estimated: true } : row),
+    rows.map((row, i) => (i % 2 ? { ...row, estimated: true } : row)),
   );
 
   const short = transcriptImport("0:01 Inicio\n0:15 Último\nFinal", 180000)!;
@@ -295,7 +295,10 @@ test("manual clocks and structural edits are never silently discarded", () => {
   ])
     expect(transcriptEdits(preview, edited.join("\n"))).toBeUndefined();
   expect(
-    transcriptEdits(preview, [a, b, c, d.replace("D", "Hora: 10:15")].join("\n")),
+    transcriptEdits(
+      preview,
+      [a, b, c, d.replace("D", "Hora: 10:15")].join("\n"),
+    ),
   ).toEndWith("\nHora: 10:15");
 });
 

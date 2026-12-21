@@ -7,13 +7,7 @@ import {
   type Carriage,
 } from "./src/carriage";
 import { cast, portraits, type Passenger } from "./src/passengers/catalogue";
-import {
-  chooseLook,
-  rare,
-  regular,
-  special,
-  rarity,
-} from "./src/boarding";
+import { chooseLook, rare, regular, special, rarity } from "./src/boarding";
 import { celebrations, costume } from "./src/passengers/calendar";
 import { finish } from "./src/passengers/render";
 import { randomFrom } from "./src/ink";
@@ -141,9 +135,13 @@ test("a shared draw overrides different local tickets and duplicate snapshots ne
   const cache = new Map<string, string>();
   const storage = {
     getItem: (key: string) => cache.get(key) ?? null,
-    setItem: (key: string, value: string) => { cache.set(key, value); writes++; },
+    setItem: (key: string, value: string) => {
+      cache.set(key, value);
+      writes++;
+    },
   };
-  const phone = ticketBook(storage), laptop = ticketBook(undefined);
+  const phone = ticketBook(storage),
+    laptop = ticketBook(undefined);
   const scene = trainTrip(randomFrom(101), phone);
   scene.arrive("A");
   const frame = () => scene.frame(24000, 140000, 400, 250, false, true, true);

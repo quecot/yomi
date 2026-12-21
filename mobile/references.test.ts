@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fromLrc } from "./alignment";
+import { timedLyrics } from "./references";
 import { bestReference } from "./src/references";
 import { remapMarks } from "./src/remap-marks";
 import { encode, plan } from "./src/sync";
@@ -106,4 +107,30 @@ test("a punctuation-only edit keeps the same measured marks locally and in cloud
   expect(plan(raw, song.duration, "", { timing: timing! }).rows).toEqual(
     local.rows,
   );
+});
+
+test("timedLyrics encodes spaces in query strings as %20 and never +", async () => {
+  const requested: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    requested.push(String(url));
+    return new Response(JSON.stringify({ candidates: [] }), {
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    await timedLyrics({
+      ...song,
+      target: song.id,
+      title: "Blue Sky",
+      artist: "New Artist",
+      lines: ["hello"],
+    });
+    expect(requested).toHaveLength(1);
+    const query = requested[0].split("?")[1] ?? "";
+    expect(query).toContain("Blue%20Sky%20New%20Artist");
+    expect(query).not.toContain("+");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

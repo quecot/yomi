@@ -73,7 +73,9 @@ test("a local or remote correction uses the exact cached token index and reset r
     {},
   ]) {
     const restored = correctedReadings(rows, native, corrections);
-    expect(liveWordClock(rows, restored)(0, 3600).inferred()).toEqual(a.inferred());
+    expect(liveWordClock(rows, restored)(0, 3600).inferred()).toEqual(
+      a.inferred(),
+    );
   }
 });
 
@@ -97,12 +99,19 @@ test("seasons, highlights, selected illustrations and full illustrations share e
 });
 
 test("an existing mark in a partial lyric is never shifted or filled, including after a correction", () => {
-  const timed = [{ ...rows[0], marks: [{ at: 3, ms: 2230 }] }, ...rows.slice(1)];
+  const timed = [
+    { ...rows[0], marks: [{ at: 3, ms: 2230 }] },
+    ...rows.slice(1),
+  ];
   const a = createWordClock(timed)(0, 3600);
-  const b = liveWordClock(timed, correctedReadings(timed, native, fixes))(0, 3600);
+  const b = liveWordClock(timed, correctedReadings(timed, native, fixes))(
+    0,
+    3600,
+  );
   expect(b.inferred()).toBeUndefined();
   expect(b.onset(3)).toBe(2230);
-  for (let at = 0; at < text.length; at++) expect(b.onset(at)).toBe(a.onset(at));
+  for (let at = 0; at < text.length; at++)
+    expect(b.onset(at)).toBe(a.onset(at));
 });
 
 test("the effects cache sees the new clock even if a correction retains the row, DOM element and play count", () => {
@@ -113,12 +122,14 @@ test("the effects cache sees the new clock even if a correction retains the row,
       return {};
     },
   };
-  const scroller = { ownerDocument: { createElement: () => canvas } } as unknown as HTMLElement;
+  const scroller = {
+    ownerDocument: { createElement: () => canvas },
+  } as unknown as HTMLElement;
   const player = createWordEffects(scroller, "all");
   const row = {} as Element;
   const a = liveWordClock(rows, native);
   const b = liveWordClock(rows, correctedReadings(rows, native, fixes));
-  let starts: number[] = [];
+  const starts: number[] = [];
   function observe(clock: WordClock): WordClock {
     return (i, until) => {
       const f = clock(i, until);
@@ -128,7 +139,6 @@ test("the effects cache sees the new clock even if a correction retains the row,
   }
   const initial = observe(a),
     updated = observe(b);
-  // Before the first effect starts, the plan is populated without a canvas draw.
   const frame = (clock: WordClock) =>
     player.update(row, rows, 0, 9000, 900, false, 1, "春", clock);
   for (let i = 0; i < 120; i++) frame(initial);
@@ -171,7 +181,9 @@ test("a corrected ruby appears immediately without rewinding the word already be
       accents.update(node, ms);
       const current = node.querySelectorAll(".singing");
       expect(current.length).toBe(1);
-      return current[0].firstChild?.firstChild?.textContent ?? current[0].textContent;
+      return (
+        current[0].firstChild?.firstChild?.textContent ?? current[0].textContent
+      );
     }
     const spring = draw(native);
     const edited = correctedReadings(rows, native, fixes)!;
@@ -188,7 +200,6 @@ test("a corrected ruby appears immediately without rewinding the word already be
     expect(activeText(later)).toBe("春");
     expect(node.querySelectorAll("ruby")).toHaveLength(2);
     expect(rows[0].ms).toBe(1000);
-    // A seek lets the player hand over to its updated clock.
     accents.release();
     accents.prepare(node, rows[0], rows[1].ms);
     expect(activeText(position)).toBe("の");
@@ -209,7 +220,9 @@ test("katakana arriving twice keeps a moving sweep intact and applies the latest
     const doc = win.document as unknown as Document;
     const current = doc.createElement("p");
     const reprise = doc.createElement("p");
-    const [line, next] = parseLrc("[00:01]明日 <00:02>moon<00:04>\n[00:05]明日 <00:07>moon");
+    const [line, next] = parseLrc(
+      "[00:01]明日 <00:02>moon<00:04>\n[00:05]明日 <00:07>moon",
+    );
     current.innerHTML = "<ruby>明日<rt>あした</rt></ruby> moon";
     reprise.textContent = next.text;
     const accents = phrasing();
@@ -219,9 +232,11 @@ test("katakana arriving twice keeps a moving sweep intact and applies the latest
     expect(moon.textContent).toBe("moon");
     expect(moon.style.getPropertyValue("--sung")).toBe("25%");
 
-    current.innerHTML = '<ruby>明日<rt>あした</rt></ruby> <ruby class="phonetic">moon<rt>ムン</rt></ruby>';
+    current.innerHTML =
+      '<ruby>明日<rt>あした</rt></ruby> <ruby class="phonetic">moon<rt>ムン</rt></ruby>';
     accents.refresh(current, line, next.ms);
-    const latest = '<ruby>明日<rt>みょうにち</rt></ruby> <ruby class="phonetic">moon<rt>ムーン</rt></ruby>';
+    const latest =
+      '<ruby>明日<rt>みょうにち</rt></ruby> <ruby class="phonetic">moon<rt>ムーン</rt></ruby>';
     reprise.innerHTML = latest;
     accents.refresh(reprise, next, 9000);
     expect(reprise.querySelector(".phonetic rt")?.textContent).toBe("ムーン");
@@ -232,11 +247,15 @@ test("katakana arriving twice keeps a moving sweep intact and applies the latest
     expect(moon.style.getPropertyValue("--sung")).toBe("50%");
     expect(current.querySelector("rt")?.textContent).toBe("みょうにち");
     accents.update(reprise, 5100);
-    expect(reprise.querySelector(".singing ruby")?.firstChild?.textContent).toBe("明日");
+    expect(
+      reprise.querySelector(".singing ruby")?.firstChild?.textContent,
+    ).toBe("明日");
     expect(current.querySelectorAll(".syllable")).toHaveLength(2);
     expect(current.querySelector(".phonetic rt")?.textContent).toBe("ムーン");
     accents.update(current, 3000);
-    expect(current.querySelector(".singing ruby")?.firstChild?.textContent).toBe("moon");
+    expect(
+      current.querySelector(".singing ruby")?.firstChild?.textContent,
+    ).toBe("moon");
   } finally {
     await win.happyDOM.close();
   }
@@ -253,7 +272,8 @@ test("a late ruby crossing two active syllables waits without splitting the read
     accents.update(node, 2100);
     const singing = node.querySelector(".singing");
     expect(singing?.textContent).toBe("京");
-    node.innerHTML = '<ruby>東京<rt>とうきょう</rt></ruby>へ<span class="interlude"></span>';
+    node.innerHTML =
+      '<ruby>東京<rt>とうきょう</rt></ruby>へ<span class="interlude"></span>';
     const ruby = node.querySelector("ruby");
     const cue = node.querySelector(".interlude");
     accents.refresh(node, line, 4000);

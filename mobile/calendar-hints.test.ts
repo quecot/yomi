@@ -36,7 +36,9 @@ test("all 30 hints agree with the boarding calendar on every local day of a leap
     for (const { id } of cast) {
       const hint = celebrationWindow(id, day);
       if (!hint || hint.active !== active.has(id) || hint.end < day)
-        throw Error("Calendar mismatch for " + id + " on " + day.toDateString());
+        throw Error(
+          "Calendar mismatch for " + id + " on " + day.toDateString(),
+        );
       if (hint.active) seen.add(id);
     }
   }
@@ -80,7 +82,9 @@ test("hint dates are independent of callers and invalid dates have no window", (
   first.start.setFullYear(1999);
   first.end.setDate(1);
   expect(now).toEqual(new Date(2026, 11, 20, 14));
-  expect(celebrationWindow("kappa", now)?.start).toEqual(new Date(2026, 11, 20));
+  expect(celebrationWindow("kappa", now)?.start).toEqual(
+    new Date(2026, 11, 20),
+  );
   expect(celebrationWindow("kappa", new Date(NaN))).toBeUndefined();
 });
 

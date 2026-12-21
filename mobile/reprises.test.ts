@@ -23,7 +23,8 @@ const refrain = (): Line[] => [
   { text: "  ¡CANCIO\u0301N, del ri\u0301o!", ms: 10100 },
   { text: "ending", ms: 24100 },
 ];
-const marksFor = (rows: Line[], i = 4) => createWordClock(rows)(i, rows[i + 1].ms).inferred();
+const marksFor = (rows: Line[], i = 4) =>
+  createWordClock(rows)(i, rows[i + 1].ms).inferred();
 test("measured offsets survive a different break, punctuation, case and decomposed accents", () => {
   const rows = refrain();
   const saved = structuredClone(rows);
@@ -227,7 +228,10 @@ const song = (delta = 0): Line[] => [
   {
     ms: 5000,
     text: donor,
-    marks: [3, 8, 12, 17, 22, 25, 29].map((at, k) => ({ at, ms: 5600 + 700 * k })),
+    marks: [3, 8, 12, 17, 22, 25, 29].map((at, k) => ({
+      at,
+      ms: 5600 + 700 * k,
+    })),
   },
   { ms: 11000, text: "in the heart" },
   { ms: 13400, text: "on my own" },
@@ -247,7 +251,8 @@ test("borrows only matching onsets and leaves all published timestamps intact", 
   expect(cues.length).toBe(6);
   expect(cues.map((m) => m.at)).toEqual([8, 12, 17, 22, 25, 29]);
   for (const m of cues) expect(row.onset(m.at)).toEqual(m.ms);
-  for (const m of rows[2].marks!) expect(clock(2, 11000).onset(m.at)).toEqual(m.ms);
+  for (const m of rows[2].marks!)
+    expect(clock(2, 11000).onset(m.at)).toEqual(m.ms);
   expect(rows).toEqual(prior);
 });
 test("never fills partial, ambiguous or malformed source rows", () => {
@@ -301,8 +306,9 @@ test("a short response in a steady passage has time for at least two legible gro
   ] as const) {
     const rows = response(text, duration);
     const q = createWordClock(rows)(2, rows[3].ms);
-    const onset = q.inferred()?.[0]!;
+    const onset = q.inferred()?.[0];
     expect(onset).toBeDefined();
+    if (!onset) throw new Error("expected inferred onset");
     expect(onset.ms).toBe(q.onset(onset.at));
     expect(onset.ms).toBeGreaterThanOrEqual(rows[2].ms + 180);
     expect(onset.ms).toBeLessThanOrEqual(rows[3].ms - 180);
@@ -386,8 +392,14 @@ test("a pause has to line up with the actual break in the split version", () => 
 });
 
 test("decomposed Hangul and kana use only whole grapheme boundaries", () => {
-  for (const text of ["한글".normalize("NFD"), "가나다".normalize("NFD"), "ｶﾞｷﾞｶﾞ"]) {
-    const allowed = new Set(Array.from(new Intl.Segmenter().segment(text), (s) => s.index));
+  for (const text of [
+    "한글".normalize("NFD"),
+    "가나다".normalize("NFD"),
+    "ｶﾞｷﾞｶﾞ",
+  ]) {
+    const allowed = new Set(
+      Array.from(new Intl.Segmenter().segment(text), (s) => s.index),
+    );
     for (const d of [500, 600, 1100]) {
       const marks = marksFor(response(text, d), 2);
       for (const mark of marks ?? []) expect(allowed.has(mark.at)).toBe(true);
@@ -425,13 +437,20 @@ test("the measured stop bounds interpolation but never replaces the next onset",
     { at: 2, ms: 10750 },
     { at: 3, ms: 11300 },
   ]);
-  expect(timeline).toEqual([{ at: 2, ms: 10400 }, starts[0], { at: 3, ms: 11150 }, starts[1]]);
+  expect(timeline).toEqual([
+    { at: 2, ms: 10400 },
+    starts[0],
+    { at: 3, ms: 11150 },
+    starts[1],
+  ]);
   expect(validMarks(timeline, 10000, rows[4].text.length, 25000)).toBeTrue();
   expect(starts.every((m, k) => !k || m.at > starts[k - 1].at)).toBeTrue();
   expect(clock.onset(1)).toBeLessThanOrEqual(10400);
   expect(clock.onset(2)).toBe(10750);
   expect(clock.onset(3)).toBe(11300);
-  const times = Array.from({ length: rows[4].text.length + 1 }, (_, i) => clock.onset(i));
+  const times = Array.from({ length: rows[4].text.length + 1 }, (_, i) =>
+    clock.onset(i),
+  );
   expect(times).toEqual(times.toSorted((a, b) => a - b));
   expect(rows).toEqual(saved);
 });
@@ -491,6 +510,8 @@ test("scaling a near-identical interval preserves the measured gap and excludes 
   const rows = withPauses();
   rows[5].ms = 13060;
   const clock = createWordClock(rows)(4, 13060);
-  expect(clock.inferred(true)?.map((m) => m.ms)).toEqual([10408, 10765, 11173, 11326]);
+  expect(clock.inferred(true)?.map((m) => m.ms)).toEqual([
+    10408, 10765, 11173, 11326,
+  ]);
   expect(clock.inferred()?.map((m) => m.ms)).toEqual([10765, 11326]);
 });

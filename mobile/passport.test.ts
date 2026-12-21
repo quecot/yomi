@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { Window } from "happy-dom";
-import { boardingHistory, createPassport, stampPassport } from "./passport-ledger";
+import {
+  boardingHistory,
+  createPassport,
+  stampPassport,
+} from "./passport-ledger";
 import { cast } from "./src/passengers/catalogue";
 import { celebrations } from "./src/passengers/calendar";
 import { passengerWatch, type Arrival } from "./src/passengers/encounter";
@@ -16,6 +20,7 @@ import {
 import { passportSync } from "./src/passport-sync";
 import { ticketDetails } from "./src/passport-ticket";
 import { trainTrip, type TrainFrame } from "./src/train-trip";
+import { withGlobals } from "./test-helpers/globals";
 
 const first: Encounter = {
   id: "kappa",
@@ -33,8 +38,14 @@ const second: Encounter = { ...first, id: "cat", look: 0, side: "right" };
 function ledger(legacy?: Encounter) {
   const db = new Database(":memory:");
   if (legacy) {
-    db.run("CREATE TABLE passport(slot TEXT PRIMARY KEY, seen INTEGER NOT NULL, ticket TEXT NOT NULL, revision INTEGER NOT NULL)");
-    db.run("INSERT INTO passport VALUES (?, ?, ?, 1)", [keyOf(legacy), legacy.at, JSON.stringify(legacy)]);
+    db.run(
+      "CREATE TABLE passport(slot TEXT PRIMARY KEY, seen INTEGER NOT NULL, ticket TEXT NOT NULL, revision INTEGER NOT NULL)",
+    );
+    db.run("INSERT INTO passport VALUES (?, ?, ?, 1)", [
+      keyOf(legacy),
+      legacy.at,
+      JSON.stringify(legacy),
+    ]);
   }
   const sql = {
     exec(query: string, ...params: (string | number)[]) {
@@ -67,10 +78,24 @@ test("the Worker whitelist covers every actual design, rejecting invalid slots a
   expect(passportRequest({ since: 0, entries: items.slice(0, 9) })).toBe(false);
   expect(passportRequest({ since: 0, entries: [first, first] })).toBe(false);
   for (const item of items)
-    expect(passportRequest({ since: 1, entries: [], read: [keyOf(item)] })).toBeTrue();
-  for (const read of [null, {}, "cat:0", ["cat:0", "cat:0"], ["frog:4"],
-    ["cat:00"], ["cat:-0"], ["cat:0:"], ["kappa:-1"], ["__proto__:0"],
-    [123], [null], items.slice(0, 9).map(keyOf)])
+    expect(
+      passportRequest({ since: 1, entries: [], read: [keyOf(item)] }),
+    ).toBeTrue();
+  for (const read of [
+    null,
+    {},
+    "cat:0",
+    ["cat:0", "cat:0"],
+    ["frog:4"],
+    ["cat:00"],
+    ["cat:-0"],
+    ["cat:0:"],
+    ["kappa:-1"],
+    ["__proto__:0"],
+    [123],
+    [null],
+    items.slice(0, 9).map(keyOf),
+  ])
     expect(passportRequest({ since: 1, entries: [], read })).toBeFalse();
   for (const value of [
     null,
@@ -105,7 +130,9 @@ test("a design keeps the first carriage colour and old clients can read the same
   const db = ledger();
   try {
     const original = { ...first, paint: 0 };
-    expect(passportRequest({ since: 0, entries: [original, second] })).toBeTrue();
+    expect(
+      passportRequest({ since: 0, entries: [original, second] }),
+    ).toBeTrue();
     db.update({ since: 0, entries: [original, second] });
     const next = { ...first, paint: 9, at: first.at + 8000 };
     expect(db.update({ since: 1, entries: [next] }).changed).toHaveLength(0);
@@ -142,23 +169,39 @@ test("a new passport edition starts empty and isolates the old tickets across re
   const db = ledger();
   try {
     const old = { ...first, paint: 0 };
-    const current = { ...first, at: first.at + 10000, paint: 9, title: "New trip" };
+    const current = {
+      ...first,
+      at: first.at + 10000,
+      paint: 9,
+      title: "New trip",
+    };
     const original = db.update({ since: 0, entries: [old] }).delta;
-    expect(original).toEqual({ version: 1, entries: [old], unread: [keyOf(old)] });
+    expect(original).toEqual({
+      version: 1,
+      entries: [old],
+      unread: [keyOf(old)],
+    });
 
     db.init(1);
-    const read = () => db.update({ edition: 1, since: 0, entries: [] }, 1).delta;
+    const read = () =>
+      db.update({ edition: 1, since: 0, entries: [] }, 1).delta;
     expect(read()).toEqual({ edition: 1, version: 0, entries: [], unread: [] });
     const saved = db.update({ edition: 1, since: 0, entries: [current] }, 1);
     expect(saved.changed).toEqual([current]);
-    expect(saved.delta).toEqual({ edition: 1, version: 1, entries: [current], unread: [keyOf(current)] });
+    expect(saved.delta).toEqual({
+      edition: 1,
+      version: 1,
+      entries: [current],
+      unread: [keyOf(current)],
+    });
 
     db.init(1);
-    // An earlier sighting would replace the new ticket within one edition.
-    expect(() => db.update({ since: 0, entries: [old] }, 1)).toThrow("Stale passport");
-    expect(() => db.update({ edition: 0, since: 1, entries: [old] }, 1)).toThrow(
+    expect(() => db.update({ since: 0, entries: [old] }, 1)).toThrow(
       "Stale passport",
     );
+    expect(() =>
+      db.update({ edition: 0, since: 1, entries: [old] }, 1),
+    ).toThrow("Stale passport");
     db.init();
     db.init(1);
     expect(read()).toEqual(saved.delta);
@@ -176,13 +219,20 @@ test("an upgrade preserves old tickets as read and only new designs get dots", (
     expect(before).toEqual({ version: 1, entries: [first], unread: [] });
     const variant = { ...first, look: 3 };
     const pair = db.update({ since: 1, entries: [variant, second] });
-    expect(passportWire(pair.delta).unread?.sort()).toEqual(["cat:0", "kappa:3"]);
+    expect(passportWire(pair.delta).unread?.sort()).toEqual([
+      "cat:0",
+      "kappa:3",
+    ]);
     db.init();
     const read = db.update({ since: 2, entries: [], read: ["kappa:3"] });
     expect(read.changed).toHaveLength(0);
     expect(read.readChanged).toBeTrue();
     expect(read.delta).toEqual({ version: 3, entries: [], unread: ["cat:0"] });
-    const retry = db.update({ since: 3, entries: [], read: ["kappa:3", "owl:0"] });
+    const retry = db.update({
+      since: 3,
+      entries: [],
+      read: ["kappa:3", "owl:0"],
+    });
     expect(retry.readChanged).toBeFalse();
     expect(retry.delta).toEqual(read.delta);
     const earlier = { ...variant, at: first.at - 5000 };
@@ -190,10 +240,18 @@ test("an upgrade preserves old tickets as read and only new designs get dots", (
     expect(offline.delta.unread).toEqual(["cat:0"]);
     expect(offline.delta.entries).toContainEqual(earlier);
     db.init();
-    const newest = db.update({ since: 4, entries: [{ ...first, look: 2 }], read: ["kappa:2"] });
+    const newest = db.update({
+      since: 4,
+      entries: [{ ...first, look: 2 }],
+      read: ["kappa:2"],
+    });
     expect(newest.delta.unread).toEqual(["cat:0"]);
-    expect(db.update({ since: 0, entries: [] }).delta.unread).toEqual(["cat:0"]);
-  } finally { db.close(); }
+    expect(db.update({ since: 0, entries: [] }).delta.unread).toEqual([
+      "cat:0",
+    ]);
+  } finally {
+    db.close();
+  }
 });
 
 test("SQLite keeps the first trip per costume, even after reinitialization or an out-of-order offline upload", () => {
@@ -319,83 +377,71 @@ test("souvenirs keep the original local day, motif and station after a timezone 
 
 test("two devices reconcile missed messages, a lost ack and an offline first sighting after reload", async () => {
   const win = new Window();
-  const saved = ["window", "document"].map((k) =>
-    Object.getOwnPropertyDescriptor(globalThis, k),
-  );
   const db = ledger();
   try {
-    Object.defineProperty(globalThis, "window", {
-      value: win,
-      configurable: true,
-    });
-    Object.defineProperty(globalThis, "document", {
-      value: win.document,
-      configurable: true,
-    });
-    const snapshots: any[] = [];
-    let offline = false,
+    await withGlobals({ window: win, document: win.document }, async () => {
+      const snapshots: any[] = [];
+      let offline = false,
+        lose = false;
+      async function send(request: PassportRequest) {
+        if (offline) throw Error("offline");
+        const result = db.update(request);
+        if (result.changed.length)
+          snapshots.push(
+            passportWire({
+              version: result.delta.version,
+              entries: result.changed,
+            }),
+          );
+        if (lose) throw Error("ack lost");
+        return passportWire(result.delta);
+      }
+      const create = (storage: any) => passportSync(storage, send, () => {});
+      const phone = create(win.localStorage),
+        mac = create(win.sessionStorage);
+      phone.resume();
+      mac.resume();
+      await Bun.sleep(1);
+      expect(phone.discover([first, second])).toBe(3);
+      await Bun.sleep(1);
+      mac.receive(snapshots[0]);
+      expect(mac.tickets.size).toBe(2);
+      expect(mac.discover([first])).toBe(0);
+      expect(win.localStorage.length).toBe(0);
+      offline = true;
+      const third = { ...first, id: "owl" as const, look: 0, paint: 8 };
+      phone.discover([third]);
+      await Bun.sleep(2);
+      expect(phone.status()).toBe("waiting");
+      expect(win.localStorage.length).toBe(1);
+      offline = false;
+      mac.discover([{ ...third, paint: 2, at: third.at + 9000 }]);
+      await Bun.sleep(1);
+      lose = true;
+      const reopened = create(win.localStorage);
+      reopened.resume();
+      await Bun.sleep(1);
+      expect(reopened.status()).toBe("waiting");
       lose = false;
-    async function send(request: PassportRequest) {
-      if (offline) throw Error("offline");
-      const result = db.update(request);
-      if (result.changed.length)
-        snapshots.push(passportWire({
-          version: result.delta.version,
-          entries: result.changed,
-        }));
-      if (lose) throw Error("ack lost");
-      return passportWire(result.delta);
-    }
-    const create = (storage: any) => passportSync(storage, send, () => {});
-    const phone = create(win.localStorage),
-      mac = create(win.sessionStorage);
-    phone.resume();
-    mac.resume();
-    await Bun.sleep(1);
-    expect(phone.discover([first, second])).toBe(3);
-    await Bun.sleep(1);
-    mac.receive(snapshots[0]);
-    expect(mac.tickets.size).toBe(2);
-    expect(mac.discover([first])).toBe(0);
-    expect(win.localStorage.length).toBe(0);
-    offline = true;
-    const third = { ...first, id: "owl" as const, look: 0, paint: 8 };
-    phone.discover([third]);
-    await Bun.sleep(2);
-    expect(phone.status()).toBe("waiting");
-    expect(win.localStorage.length).toBe(1);
-    offline = false;
-    mac.discover([{ ...third, paint: 2, at: third.at + 9000 }]);
-    await Bun.sleep(1);
-    lose = true;
-    const reopened = create(win.localStorage);
-    reopened.resume();
-    await Bun.sleep(1);
-    expect(reopened.status()).toBe("waiting");
-    lose = false;
-    reopened.resume();
-    await Bun.sleep(1);
-    expect(reopened.status()).toBe("ready");
-    expect(win.localStorage.length).toBe(0);
-    mac.receive(snapshots[2]);
-    expect(mac.tickets.get("owl:0")).toEqual(third);
-    mac.discover([{ ...second, look: 1 }]);
-    await Bun.sleep(1);
-    mac.discover([{ ...second, look: 2 }]);
-    await Bun.sleep(1);
-    reopened.receive(snapshots[4]); // version 4 missed while tab was asleep
-    await Bun.sleep(2);
-    expect(reopened.tickets.size).toBe(5);
-    expect(reopened.tickets.get("cat:1")).toBeTruthy();
-    expect(reopened.tickets.get("owl:0")).toEqual(third);
-    expect(reopened.tickets.get("kappa:5")).toEqual(first);
+      reopened.resume();
+      await Bun.sleep(1);
+      expect(reopened.status()).toBe("ready");
+      expect(win.localStorage.length).toBe(0);
+      mac.receive(snapshots[2]);
+      expect(mac.tickets.get("owl:0")).toEqual(third);
+      mac.discover([{ ...second, look: 1 }]);
+      await Bun.sleep(1);
+      mac.discover([{ ...second, look: 2 }]);
+      await Bun.sleep(1);
+      reopened.receive(snapshots[4]);
+      await Bun.sleep(2);
+      expect(reopened.tickets.size).toBe(5);
+      expect(reopened.tickets.get("cat:1")).toEqual({ ...second, look: 1 });
+      expect(reopened.tickets.get("owl:0")).toEqual(third);
+      expect(reopened.tickets.get("kappa:5")).toEqual(first);
+    });
   } finally {
     db.close();
-    ["window", "document"].forEach((k, i) =>
-      saved[i]
-        ? Object.defineProperty(globalThis, k, saved[i]!)
-        : Reflect.deleteProperty(globalThis, k),
-    );
     await win.happyDOM.close();
   }
 });

@@ -7,6 +7,7 @@ import {
   type PassportRequest,
 } from "./src/passport-state";
 import { passportSync } from "./src/passport-sync";
+import { memoryStorage, withGlobals } from "./test-helpers/globals";
 
 const ticket: Encounter = {
   id: "cat",
@@ -20,47 +21,20 @@ const ticket: Encounter = {
   artist: "Example",
 };
 
-// Separate instances share the queue but never trigger real retry timers.
 async function withStorage(run: (storage: Storage) => Promise<void>) {
-  const saved = ["window", "document"].map((key) =>
-    Object.getOwnPropertyDescriptor(globalThis, key),
-  );
-  const data = new Map<string, string>();
-  const storage: Storage = {
-    get length() {
-      return data.size;
-    },
-    key: (i) => [...data.keys()][i] ?? null,
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => {
-      data.set(key, value);
-    },
-    removeItem: (key) => {
-      data.delete(key);
-    },
-    clear: () => data.clear(),
-  };
-  try {
-    Object.defineProperties(globalThis, {
+  const storage = memoryStorage();
+  await withGlobals(
+    {
       window: {
-        value: {
-          clearTimeout() {},
-          setTimeout() {
-            return 1;
-          },
+        clearTimeout() {},
+        setTimeout() {
+          return 1;
         },
-        configurable: true,
       },
-      document: { value: { hidden: false }, configurable: true },
-    });
-    await run(storage);
-  } finally {
-    ["window", "document"].forEach((key, i) =>
-      saved[i]
-        ? Object.defineProperty(globalThis, key, saved[i]!)
-        : Reflect.deleteProperty(globalThis, key),
-    );
-  }
+      document: { hidden: false },
+    },
+    () => run(storage),
+  );
 }
 
 test("passport editions are optional nonnegative safe integers", () => {
@@ -192,17 +166,21 @@ test("pushes cannot cross editions in either direction", async () => {
 });
 
 test("a read beats the discovery acknowledgement, even across a reload without a connection", async () => {
-  await withStorage(async storage => {
+  await withStorage(async (storage) => {
     const delivery = Promise.withResolvers<PassportDelta>();
     const key = "cat:0";
     const requests: PassportRequest[] = [];
-    const phone = passportSync(storage, async request => {
-      if (!request.entries.length && !request.read)
-        return { version: 0, entries: [], unread: [] };
-      requests.push(request);
-      if (request.entries.length) return delivery.promise;
-      throw Error("offline");
-    }, () => {});
+    const phone = passportSync(
+      storage,
+      async (request) => {
+        if (!request.entries.length && !request.read)
+          return { version: 0, entries: [], unread: [] };
+        requests.push(request);
+        if (request.entries.length) return delivery.promise;
+        throw Error("offline");
+      },
+      () => {},
+    );
     phone.resume();
     await Bun.sleep(1);
     phone.discover([ticket]);
@@ -218,10 +196,14 @@ test("a read beats the discovery acknowledgement, even across a reload without a
     expect(requests[1].read).toEqual([key]);
     expect(phone.unread.size).toBe(0);
     expect(storage.length).toBe(1);
-    const reopened = passportSync(storage, async request => {
-      requests.push(request);
-      return { version: 2, entries: [ticket], unread: [] };
-    }, () => {});
+    const reopened = passportSync(
+      storage,
+      async (request) => {
+        requests.push(request);
+        return { version: 2, entries: [ticket], unread: [] };
+      },
+      () => {},
+    );
     reopened.resume();
     await Bun.sleep(1);
     expect(requests.at(-1)).toEqual({ since: 0, entries: [], read: [key] });
@@ -232,21 +214,28 @@ test("a read beats the discovery acknowledgement, even across a reload without a
 });
 
 test("older replies and an out-of-order live stream never restore an already read dot", async () => {
-  await withStorage(async storage => {
+  await withStorage(async (storage) => {
     const initial = Promise.withResolvers<PassportDelta>();
     const additional = { ...ticket, look: 2 };
-    const latest = { version: 3, entries: [ticket, additional], unread: ["cat:2"] };
+    const latest = {
+      version: 3,
+      entries: [ticket, additional],
+      unread: ["cat:2"],
+    };
     let count = 0;
     const observed: string[][] = [];
-    const sync = passportSync(storage, async () => ++count === 1 ? initial.promise : latest,
-      () => observed.push([...sync.unread]));
+    const sync = passportSync(
+      storage,
+      async () => (++count === 1 ? initial.promise : latest),
+      () => observed.push([...sync.unread]),
+    );
     sync.resume();
     sync.receive({ ...latest, entries: [additional] });
     initial.resolve({ version: 1, entries: [ticket], unread: ["cat:0"] });
     await Bun.sleep(1);
     expect(count).toBe(2);
     expect(sync.tickets.size).toBe(2);
-    expect(observed.every(keys => !keys.includes("cat:0"))).toBeTrue();
+    expect(observed.every((keys) => !keys.includes("cat:0"))).toBeTrue();
     expect([...sync.unread]).toEqual(["cat:2"]);
     sync.receive({ version: 4, entries: [], unread: [] });
     sync.receive(latest);
@@ -255,16 +244,33 @@ test("older replies and an out-of-order live stream never restore an already rea
 });
 
 test("an offline read stays in the same batch as its ticket before earlier queued reads", async () => {
-  await withStorage(async storage => {
-    const keys = ["frog:0", "frog:1", "frog:2", "frog:3", "bear:0", "bear:1", "bear:2", "bear:3"];
+  await withStorage(async (storage) => {
+    const keys = [
+      "frog:0",
+      "frog:1",
+      "frog:2",
+      "frog:3",
+      "bear:0",
+      "bear:1",
+      "bear:2",
+      "bear:3",
+    ];
     for (const key of keys) storage.setItem("yomi:passport:read:" + key, "1");
     storage.setItem("yomi:passport:pending:cat:0", JSON.stringify(ticket));
     storage.setItem("yomi:passport:read:cat:0", "1");
     const requests: PassportRequest[] = [];
-    const sync = passportSync(storage, async request => {
-      requests.push(request);
-      return { version: requests.length, entries: request.entries, unread: [] };
-    }, () => {});
+    const sync = passportSync(
+      storage,
+      async (request) => {
+        requests.push(request);
+        return {
+          version: requests.length,
+          entries: request.entries,
+          unread: [],
+        };
+      },
+      () => {},
+    );
     sync.resume();
     await Bun.sleep(1);
     expect(requests.length).toBe(2);
@@ -277,7 +283,7 @@ test("an offline read stays in the same batch as its ticket before earlier queue
 });
 
 test("offline tabs preserve the first encounter instead of replacing it with a later one", async () => {
-  await withStorage(async storage => {
+  await withStorage(async (storage) => {
     const offline = async (request: PassportRequest) => {
       if (request.entries.length) throw Error("offline");
       return { version: 0, entries: [], unread: [] };
@@ -294,10 +300,14 @@ test("offline tabs preserve the first encounter instead of replacing it with a l
     expect(two.tickets.get("cat:0")).toEqual(ticket);
     expect(two.unread.size).toBe(0);
     const sent: PassportRequest[] = [];
-    const next = passportSync(storage, async request => {
-      sent.push(request);
-      return { version: 1, entries: request.entries, unread: [] };
-    }, () => {});
+    const next = passportSync(
+      storage,
+      async (request) => {
+        sent.push(request);
+        return { version: 1, entries: request.entries, unread: [] };
+      },
+      () => {},
+    );
     next.resume();
     await Bun.sleep(1);
     expect(sent[0]).toEqual({ since: 0, entries: [ticket], read: ["cat:0"] });
@@ -306,8 +316,14 @@ test("offline tabs preserve the first encounter instead of replacing it with a l
 });
 
 test("a failed cold start keeps discoveries provisional but remembers an explicit read before reconnecting", async () => {
-  await withStorage(async storage => {
-    const pending = passportSync(storage, async () => { throw Error("offline"); }, () => {});
+  await withStorage(async (storage) => {
+    const pending = passportSync(
+      storage,
+      async () => {
+        throw Error("offline");
+      },
+      () => {},
+    );
     const other = { ...ticket, look: 2, side: "right" as const };
     pending.resume();
     await Bun.sleep(1);
@@ -316,10 +332,14 @@ test("a failed cold start keeps discoveries provisional but remembers an explici
     expect(pending.markRead("cat:0")).toBeTrue();
     await Bun.sleep(1);
     const sent: PassportRequest[] = [];
-    const reopened = passportSync(storage, async request => {
-      sent.push(request);
-      return { version: 1, entries: request.entries, unread: ["cat:2"] };
-    }, () => {});
+    const reopened = passportSync(
+      storage,
+      async (request) => {
+        sent.push(request);
+        return { version: 1, entries: request.entries, unread: ["cat:2"] };
+      },
+      () => {},
+    );
     reopened.resume();
     await Bun.sleep(1);
     expect(sent[0].read).toEqual(["cat:0"]);

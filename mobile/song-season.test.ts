@@ -155,8 +155,14 @@ test("a single named season stays fixed, a clear title wins and imagery doesn't 
     base: "spring",
     changes: [],
   });
-  expect(planSeasons("Spring", rows, true)).toEqual({ base: "spring", changes: [] });
-  expect(planSeasons("Verano", rows, false)).toEqual({ base: "summer", changes: [] });
+  expect(planSeasons("Spring", rows, true)).toEqual({
+    base: "spring",
+    changes: [],
+  });
+  expect(planSeasons("Verano", rows, false)).toEqual({
+    base: "summer",
+    changes: [],
+  });
   const tie = parseLrc("[00:01]春\n[00:01]あき\n[00:03]ふゆ");
   expect(planSeasons("夜", tie, true).changes).toEqual([]);
   const mixed = parseLrc(
@@ -177,12 +183,15 @@ test("上を向いて歩こう waits for the same first sound as the estimated l
     ["オモイダスナツノヒ", "ナツ"],
   ]) {
     const rows = parseLrc(
-      "[00:04]春の日\n[00:10]空を見る\n[00:14]" + verse + "\n[00:17]風に舞う\n[00:20]秋の日",
+      "[00:04]春の日\n[00:10]空を見る\n[00:14]" +
+        verse +
+        "\n[00:17]風に舞う\n[00:20]秋の日",
     );
     const original = structuredClone(rows);
     const plan = planSeasons("上を向いて歩こう", rows, true, 30_000);
     const onset = createWordClock(rows)(2, 17_000)
-      .inferred()!.find((m) => m.at === verse.indexOf(word))!.ms;
+      .inferred()!
+      .find((m) => m.at === verse.indexOf(word))!.ms;
     expect(onset).toBeGreaterThan(14_000);
     expect(seasonAt(plan, onset - 1)).toBe("spring");
     expect(seasonAt(plan, onset)).toBe("summer");
@@ -210,8 +219,16 @@ test("a title holds until the first measured syllable in a multiseason final lin
 
 test("separate names in one verse follow the shared clock, including the final verse", () => {
   for (const [text, words, seasons] of [
-    ["春夏秋冬", ["春", "夏", "秋", "冬"], ["spring", "summer", "autumn", "winter"]],
-    ["はるなつあきふゆ", ["はる", "なつ", "あき", "ふゆ"], ["spring", "summer", "autumn", "winter"]],
+    [
+      "春夏秋冬",
+      ["春", "夏", "秋", "冬"],
+      ["spring", "summer", "autumn", "winter"],
+    ],
+    [
+      "はるなつあきふゆ",
+      ["はる", "なつ", "あき", "ふゆ"],
+      ["spring", "summer", "autumn", "winter"],
+    ],
     ["Del invierno al verano", ["invierno", "verano"], ["winter", "summer"]],
     ["De primavera a tardor", ["primavera", "tardor"], ["spring", "autumn"]],
     ["From summer to winter", ["summer", "winter"], ["summer", "winter"]],
@@ -232,7 +249,9 @@ test("separate names in one verse follow the shared clock, including the final v
 
 test("partial marks constrain the estimate without firing at the preceding anchor", () => {
   const rows = parseLrc("[00:02]  <00:02.6>空と夏の日<00:04.8>  \n[00:16]秋");
-  const onset = createWordClock(rows)(0, 16_000).onset(rows[0].text.indexOf("夏"));
+  const onset = createWordClock(rows)(0, 16_000).onset(
+    rows[0].text.indexOf("夏"),
+  );
   const plan = planSeasons("Winter", rows, true, 20_000);
   expect(onset).toBeGreaterThan(2600);
   expect(onset).toBeLessThan(4800);
@@ -242,12 +261,15 @@ test("partial marks constrain the estimate without firing at the preceding ancho
 test("a seasonal ruby in a partial phrase waits for the same instant as the scene and effect", async () => {
   const win = new Window();
   try {
-    const rows = parseLrc("[00:02]春\n[00:08]<00:08>いま<00:09>また夏の日<00:11>");
+    const rows = parseLrc(
+      "[00:02]春\n[00:08]<00:08>いま<00:09>また夏の日<00:11>",
+    );
     const original = structuredClone(rows);
     const plan = planSeasons("", rows, true, 14_000);
     const clock = createWordClock(rows)(1, 14_000);
-    const summer = timedCues(rows[1], 14_000, "ja", clock.onset)
-      .find((cue) => cue.effect.id === "summer")!;
+    const summer = timedCues(rows[1], 14_000, "ja", clock.onset).find(
+      (cue) => cue.effect.id === "summer",
+    )!;
     expect(summer.start).toBe(9615);
     expect(plan.pulses?.get(1)).toEqual([{ at: 4, ms: summer.start }]);
     const node = win.document.createElement("p");
@@ -271,7 +293,6 @@ test("a seasonal ruby in a partial phrase waits for the same instant as the scen
     expect(pulse(11_000)).toBeNull();
     expect(pulse(9614)?.textContent).toBe("また");
 
-    // A fixed season must restore the exact grouping from the original LRC.
     accents.schedule(rows);
     accents.prepare(el, rows[1], 14_000);
     expect(pulse(9000)?.querySelector("ruby")).toBe(ruby);
@@ -284,7 +305,10 @@ test("a seasonal ruby in a partial phrase waits for the same instant as the scen
 test("only changing seasons can split a final verse with a known duration and no closing mark", async () => {
   const win = new Window();
   try {
-    for (const verse of ["いままた夏の日", "<00:08>いま<00:09>また<00:10>来た夏の日"]) {
+    for (const verse of [
+      "いままた夏の日",
+      "<00:08>いま<00:09>また<00:10>来た夏の日",
+    ]) {
       const rows = parseLrc("[00:02]春\n[00:08]" + verse);
       const text = rows[1].text;
       const plan = planSeasons("", rows, true, 14_000);
@@ -301,8 +325,12 @@ test("only changing seasons can split a final verse with a known duration and no
       accents.update(el, onset);
       expect(node.querySelector(".singing")?.textContent).toBe("夏の日");
       expect(planSeasons("", rows, true).pulses).toBeUndefined();
-      expect(planSeasons("", rows.slice(1), true, 14_000).pulses).toBeUndefined();
-      const marked = parseLrc("[00:02]春\n[00:08]" + verse.replace("夏", "<00:10.8>夏"));
+      expect(
+        planSeasons("", rows.slice(1), true, 14_000).pulses,
+      ).toBeUndefined();
+      const marked = parseLrc(
+        "[00:02]春\n[00:08]" + verse.replace("夏", "<00:10.8>夏"),
+      );
       const exact = planSeasons("", marked, true, 14_000);
       expect(exact.pulses).toBeUndefined();
       expect(exact.changes[1].ms).toBe(10_800);

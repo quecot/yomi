@@ -70,7 +70,6 @@ test("an inferred break waits for the final measured onset and the words after i
   expect(restAt(rests, 13399)).toBeUndefined();
   expect(restAt(rests, 15000)?.end).toBe(21700);
   expect(rows).toEqual(snapshot);
-  // Leave the lyric up when too little of the original gap remains.
   expect(planRests(parseLrc(verse + "[00:18]C"), 30000)).toEqual([]);
 });
 
@@ -163,8 +162,7 @@ test("a partial YouTube paste keeps the measured intro and gaps between real cap
 });
 
 test("an explicit pause survives even if the following verse is interpolated", () => {
-  const raw =
-    "[00:08]A\n[00:11]B\n[00:14]C\n[00:17]♪\nD\n[01:10]E\n[01:13]F";
+  const raw = "[00:08]A\n[00:11]B\n[00:14]C\n[00:17]♪\nD\n[01:10]E\n[01:13]F";
   const p = plan(raw, 110000);
   expect(p.estimated).toBe(true);
   expect(planRests(p.rows, 110000, p.estimated, parseLrc(raw))).toEqual([
