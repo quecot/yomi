@@ -2,11 +2,11 @@
 
 # Yomi
 
-I kept pausing Spotify to look up kanji. Yomi puts the reading (*furigana*) above the words so I can sing <ruby>一緒<rt>いっしょ</rt></ruby>に<ruby>歌<rt>うた</rt></ruby>おう (“let’s sing together”) without missing the next line.
+I kept pausing Spotify to look up kanji. Yomi puts the reading (_furigana_) above the words so I can sing <ruby>一緒<rt>いっしょ</rt></ruby>に<ruby>歌<rt>うた</rt></ruby>おう (“let’s sing together”) without missing the next line.
 
 Yomi is a **PWA you can host yourself**. Play music on your speakers and follow the lyrics on your phone or computer.
 
-[Self-host Yomi](mobile/README.md#set-up-a-private-instance) · [Playback controls](mobile/README.md#while-listening) · [Mac extension](docs/desktop.md)
+[Self-host Yomi](mobile/README.md#set-up-a-self-hosted-instance) · [Playback controls](mobile/README.md#while-listening) · [Mac extension](docs/desktop.md)
 
 ## One chorus in four languages
 
@@ -41,4 +41,4 @@ There are **30 passengers and 160 looks** to spot. Tap a new passenger’s ticke
 
 ![A chick with dango peers out of a train window beside a ticket for Spring Express stamped in Kyoto.](docs/media/first-ticket.webp)
 
-[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets) · [MIT license](LICENSE)
+[Watch all four seasons](docs/media/four-seasons.mp4) · [Demo music and credits](docs/RELEASING.md#demo-assets) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

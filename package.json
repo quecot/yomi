@@ -1,30 +1,41 @@
 {
   "name": "spotify-furigana",
   "version": "1.0.0",
-  "license": "MIT",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "bun scripts/build.ts",
     "test": "bun test ./tests",
-    "typecheck": "tsc --noEmit",
+    "test:unit": "bun test ./tests",
+    "typecheck": "bun check --no-script",
+    "lint:code": "bun lint --no-script --report-unused-disable-directives --max-warnings=0",
+    "lint:comments": "bun scripts/check-comments.mjs",
+    "lint": "bun run lint:comments && bun run lint:code",
+    "lint:fix": "bun lint --no-script --fix",
+    "format": "bun fmt --no-script",
+    "format:check": "bun fmt --no-script --check",
+    "prepare": "node scripts/install-hooks.mjs",
     "install:spotify": "bun scripts/install.ts",
     "remove:spotify": "bun scripts/install.ts --remove",
     "verify:bundle": "bun scripts/verify-bundle.ts",
-    "release:check": "bun run typecheck && bun run test && bun run build && bun run verify:bundle && cd mobile && bun run release:check",
+    "check": "bun run typecheck && bun run test && bun run build && bun run verify:bundle && bun run lint && bun run format:check",
+    "release:check": "bun run check && cd mobile && bun run release:check",
     "release:pack": "bun run build && bun run verify:bundle && bun scripts/package.ts"
   },
   "dependencies": {
-    "kuromoji": "0.1.2",
-    "fflate": "0.8.2"
+    "fflate": "0.8.2",
+    "kuromoji": "0.1.2"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/react": "19.2.0",
     "@types/react-dom": "19.2.0",
     "happy-dom": "latest",
+    "lefthook": "^1.11.12",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "typescript": "latest"
-  }
+  },
+  "packageManager": "bun@1.5.0"
 }

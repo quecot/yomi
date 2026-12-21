@@ -12,6 +12,11 @@
     "html_handling": "none",
   },
   "ai": { "binding": "AI" },
+  // Optional build-time variables:
+  // "vars": {
+  //   "PRIVACY_CONTACT": "https://example.com/contact",
+  //   "PASSPORT_EDITION": 0,
+  // },
   "durable_objects": {
     // Keep the player's RPC methods in step with the HTTP routes on deploy.
     "code_update_strategy": { "mode": "immediate" },

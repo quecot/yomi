@@ -37,6 +37,13 @@ If Spicetify warns that it cannot back up modified files, keep the original back
 
 The first supported combination was Spotify 1.3.3.264 and Spicetify 2.45.3 on macOS. Spotify can change its markup or private React modules. Those integrations live in [spotify-adapter.ts](../src/spotify-adapter.ts) and [miniplayer-adapter.ts](../src/miniplayer-adapter.ts).
 
+### Maintainer notes: Spotify 1.3.3 and 1.3.9 internals
+
+- **Miniplayer webpack modules**: The adapter wraps `PiPMiniPlayer` lazily via module IDs `"79395"` (1.3.3) and `"70280"` (1.3.9), verifying that the module source contains `"PiPMiniPlayer"` before intercepting.
+- **Native lyrics runtime**: Checks whether module `43913` contains `"--lyrics-color-active"` to distinguish the modern (1.3.9) runtime from legacy (1.3.3). Shared React is module `62515`; lyrics component, player hook, and scroll context use `43913`/`80715`/`71949` (modern) or `23048`/`53703`/`15825` (legacy).
+- **Main window focus service (`FocusMainWindowAPI`)**: Reuses Spotify's internal window focus service via modules `14856` (hook `.N`) and `3074` (token `.n`) in modern builds, or `87183` and `4046` in legacy builds. Falls back to `mainWindow.focus()` when unavailable.
+- **Class-name assumptions**: Both `spotify-adapter.ts` and `miniplayer-adapter.ts` match hashed CSS module class names for the lyrics root, sidebar exclusion, cinema/expanded Now Playing container, individual lines, and miniplayer chrome across 1.3.3 (e.g., `.bqldaBkacR41KxR2Z0jY`, `.rzOQhNuCNTsDR8rE8ss1`, `._3s1DGSMxRHUVPuxgkoss`) and 1.3.9 (e.g., `.bm5I7yGVN8NXt6vH9eiC`, `.MFEBmMwUCW5Qmg8VwGim`, `.tUO1WBVA3vpkKoCsTCU_`). Legacy semantic selectors (`.lyrics-lyrics-container`, `.lyrics-lyrics-contentContainer`, `.lyrics-lyricsContent-lyric`, `.lyrics-lyricsContent-text`) remain included.
+
 ## Remove
 
 Run `bun run remove:spotify` to disable and remove this extension only. To roll back **all** Spicetify customizations, run `spicetify restore`.

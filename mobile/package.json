@@ -1,15 +1,15 @@
 {
   "name": "yomi-mobile",
-  "license": "MIT",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "bun prepare.ts && astro build",
+    "build": "bun prepare.ts && ASTRO_TELEMETRY_DISABLED=1 astro build",
     "test": "bun test",
     "test:profiles": "node scripts/test-profiles.mjs",
     "deploy": "bun run build && wrangler deploy",
-    "check": "wrangler types && tsc --noEmit && tsc -p tsconfig.worker.json",
-    "release:check": "bun run build && bun run check && bun test && wrangler deploy --dry-run"
+    "check": "wrangler types && bun check --no-script && bun check --no-script -p tsconfig.worker.json",
+    "release:check": "bun run build && bun run check && bun test && bun run test:profiles && wrangler deploy --dry-run"
   },
   "devDependencies": {
     "astro": "7.4.0",

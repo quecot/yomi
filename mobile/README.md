@@ -4,7 +4,7 @@ Yomi follows your Spotify account across devices, so you can play music on a spe
 
 Each installation starts with one private profile. You can [invite one other listener](#invite-one-other-listener) with a separate password. Each profile has its own Spotify connection, library, corrections, track settings, trains and passport. The person hosting Yomi manages both profiles’ data in their Cloudflare account. Anyone with a profile’s password can access its data and control playback.
 
-## Set up a private instance
+## Set up a self-hosted instance
 
 You’ll need Bun, Node.js, a Cloudflare account with a domain, Workers, Durable Objects and Workers AI, and an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard).
 
@@ -40,9 +40,9 @@ The requested scopes are `user-read-currently-playing` and `user-modify-playback
 
 ## Invite one other listener
 
-1. Connect the first account. Yomi reuses its public Spotify Client ID for the other listener.
-2. In the same Spotify app, open [User Management](https://developer.spotify.com/personal/documentation/web-api/concepts/user-management) and add the listener’s full name and Spotify email. Check [Spotify’s developer policy](https://developer.spotify.com/policy), particularly sections III.5–6 on external lyrics and synchronized visuals, before sharing.
-3. From `mobile/`, run `bunx wrangler secret put GUEST_PASSWORD`. Enter a different random password of 16–200 characters. Share the Yomi URL and the new password privately.
+1. Connect the first account. Both profiles share that single public Spotify Client ID so you only register one app.
+2. In the same Spotify app, open [User Management](https://developer.spotify.com/documentation/web-api/concepts/user-management) and add the listener’s full name and Spotify email. Check [Spotify’s developer policy](https://developer.spotify.com/policy), particularly sections III.5–6 on external lyrics and synchronized visuals, before sharing.
+3. From `mobile/`, run `bunx wrangler secret put GUEST_PASSWORD`. Enter a different random password of 16–200 characters. If `GUEST_PASSWORD` matches `PASSWORD` or falls outside 16–200 characters, guest sign-in is silently disabled. Share the Yomi URL and the new password privately.
 4. The guest opens the same URL, signs in and selects **Connect Spotify**. They should verify which Spotify account is shown before approving. On iPhone, start in Safari before adding the app to the Home Screen. If Safari asks for the Yomi password again, use the same one.
 
 Both profiles use the same address. Use separate browser profiles on a shared computer. Only one Yomi login can be active in a given browser profile at a time, and local copies of corrections and preferences persist between sign-ins.
@@ -55,18 +55,18 @@ Yomi follows your device’s language preferences. Under **Settings → Language
 
 On a phone in landscape, the cover, title and artist stay in the header. Lyrics fill the width and grow when you hide the controls. On a wide desktop window, the player sits beside the lyrics and moves to the bottom for the full train scene. Both layouts keep the toolbar open. Use the view button next to **あ** to switch between lyrics with scenery, plain lyrics and the full train scene.
 
-| Gesture | Result |
-| --- | --- |
-| Tap empty space between verses or beside any line | Cycle through lyrics with scenery, plain lyrics and the full train scene. Tap the scene to return to the current verse. |
-| Tap a word or the reading above it | Seek to the start of that timed verse. |
-| Hold a kanji | Correct its reading for this song on all your devices, or tap **Use dictionary** to reset it. |
-| Scroll, then tap **Back to line** | Read ahead, then resume following playback. |
-| Tap or drag the progress bar | Preview the time and seek on release. |
-| Drag the train left or right while lyrics are hidden | Preview the time and release to seek. This also works on instrumental tracks. |
-| Drag the controls down or swipe up from the bottom edge | On phones, hide or restore playback controls. Tapping the handle only reveals the hint. |
-| Open the header arrow | Find the library, search, bookmark, reading toggle and settings. |
-| Press **Space** while following the lyrics | Pause or resume Spotify playback. |
-| Open **Library → Passports** | Tap a passenger to see their outfits and the song you first heard them on. |
+| Gesture                                                 | Result                                                                                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Tap empty space between verses or beside any line       | Cycle through lyrics with scenery, plain lyrics and the full train scene. Tap the scene to return to the current verse. |
+| Tap a word or the reading above it                      | Seek to the start of that timed verse.                                                                                  |
+| Hold a kanji                                            | Correct its reading for this song on all your devices, or tap **Use dictionary** to reset it.                           |
+| Scroll, then tap **Back to line**                       | Read ahead, then resume following playback.                                                                             |
+| Tap or drag the progress bar                            | Preview the time and seek on release.                                                                                   |
+| Drag the train left or right while lyrics are hidden    | Preview the time and release to seek. This also works on instrumental tracks.                                           |
+| Drag the controls down or swipe up from the bottom edge | On phones, hide or restore playback controls. Tapping the handle only reveals the hint.                                 |
+| Open the header arrow                                   | Find the library, search, bookmark, reading toggle and settings.                                                        |
+| Press **Space** while following the lyrics              | Pause or resume Spotify playback.                                                                                       |
+| Open **Library → Passports**                            | Tap a passenger to see their outfits and the song you first heard them on.                                              |
 
 The default view shows lyrics over a dim landscape. Yomi remembers your chosen view on this device across songs, including the full train scene. Switching views leaves your saved lyrics and instrumental flag untouched.
 
@@ -92,12 +92,12 @@ Your profile syncs the lyric version and timing offset for each song. Furigana, 
 
 - **Spotify** supplies playback state and receives controls. Each profile has its own Cloudflare Durable Object for Spotify authorization, saved lyrics, timing data and track preferences. It shares playback updates over WebSockets while Yomi is open. Local playback clocks fill the gaps between Spotify requests.
 - **Trains** use the existing playback connection. The Worker remembers up to 128 recent Spotify track IDs and their train assignments. After two hours of inactivity, it starts a fresh session while retaining the current train. Disconnecting Spotify clears this history.
-- **Passports** hold one ticket per passenger design you spot while the train is visible during playback. The private Worker keeps the first song’s ID, title, artist, time, local offset, season, seat, train color and whether you’ve opened the ticket. Devices queue discoveries and reads locally and sync them on reconnect. Holiday designs stay in the collection after the event. Self-hosters can start a separate collection by assigning a new positive integer to `vars.PASSPORT_EDITION` in their private `wrangler.jsonc` and rebuilding. Keeping the same number preserves progress. The original collection uses edition zero.
-- **Reading corrections** sync through the same private Worker. Each correction identifies the recording or saved text, the verse and the word within it. Yomi keeps a local copy, along with display preferences and timing offsets. Signing out ends this browser’s session and keeps the library.
+- **Passports** hold one ticket per passenger design you spot while the train is visible during playback. The Worker keeps the first song’s ID, title, artist, time, local offset, season, seat, train color and whether you’ve opened the ticket. Devices queue discoveries and reads locally and sync them on reconnect. Holiday designs stay in the collection after the event. Moon-viewing dates for 2020–2050 follow the [NAOJ lunar calendar table](https://eco.mtk.nao.ac.jp/koyomi/wiki/C3E6BDA9A4CECCBEB7EEA4C8A4CF.html). Self-hosters can start a separate collection by assigning a new positive integer to `vars.PASSPORT_EDITION` in `mobile/wrangler.jsonc` and rebuilding. Keeping the same number preserves progress. The original collection uses edition zero.
+- **Reading corrections** sync through the same Worker. Each correction identifies the recording or saved text, the verse and the word within it. Yomi keeps a local copy, along with display preferences and timing offsets. Signing out ends this browser’s session and keeps the library.
 - **Lyric lookup** tries the LRCLIB version you picked by ID. If it is unavailable, Yomi falls back to your linked lyrics or the usual search. Saving lyrics for the song makes them the active version. The Worker can send track metadata to [LRCLIB](https://lrclib.net/docs), Lyrics.ovh, Bandcamp and Cançons i lletres. ReccoBeats can receive the track ID for a tempo lookup.
 - **Timing lookup** compares lines with published timings from LRCLIB and KuGou. When needed, the Worker can look for a matching public recording on Bandcamp or Internet Archive and submit that reference to [Whisper on Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/). It never records your microphone or captures Spotify audio. The alignment queue temporarily holds lyric text. Yomi caches timings and a fingerprint, and discards reference audio and transcripts.
-- **Usage limits** cap audio alignment at 10 minutes per track and 60 minutes per UTC day across both profiles. Published timings remain available when this cap is reached. Check [Workers AI usage](https://developers.cloudflare.com/workers-ai/platform/pricing/) for your account.
-- **Notices** ship in `dist/THIRD_PARTY_NOTICES.txt`, including Kuromoji, IPADIC, doublearray, fflate and the CMU Pronouncing Dictionary. Use lyrics and recordings you have permission to use.
+- **Usage limits** intentionally enforce a deployment-wide Workers AI allowance across both profiles (10 minutes per track and 60 minutes per UTC day). Published timings remain available when this cap is reached. Check [Workers AI usage](https://developers.cloudflare.com/workers-ai/platform/pricing/) for your account.
+- **Notices** ship in `mobile/dist/THIRD_PARTY_NOTICES.txt`, including Kuromoji, IPADIC, doublearray, fflate and the CMU Pronouncing Dictionary. The Spotify mark icon is used via Simple Icons. Use lyrics and recordings you have permission to use.
 
 ## Privacy and deletion
 
@@ -108,8 +108,10 @@ The sign-in screen and Settings link to the same privacy notice. Review it befor
 - A connected profile checks its authorization every 12 hours while idle. This does not read playback. Temporary errors trigger a retry. The warning appears in Yomi when you open it, with no email or push notification.
 - A device that was offline clears its saved song data when it next opens that profile online. Clear site data in the browser to remove local preferences and cached files too. Cloudflare can keep [recovery copies](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#point-in-time-recovery-api) for up to 30 days.
 
-## Updates
+## Updates and benchmarks
 
-After a build, `bun run test:profiles` exercises both logins with local SQLite storage and simulated Spotify responses. It needs Node.js 22.18+ and opens a local test server. It uses only test credentials.
+After building inside `mobile/`, run `bun run test:profiles` from `mobile/` to exercise both logins with local SQLite storage and simulated Spotify responses. It needs Node.js 24 (22.18+) and opens a local test server using only test credentials.
+
+To evaluate line or word timing locally, run `bun scripts/benchmark-lines.ts <songs.jsonl> [planner.ts] [baseline.ts] [--plain]` or `bun scripts/benchmark-words.ts <corpus.json> <baseline.ts> [candidate.ts] [--partial] [--json out]` inside `mobile/`. Keep input corpora outside the repository and never commit source lyrics (`*.jsonl` is ignored in `mobile/.gitignore`).
 
 Run `bun run deploy` from `mobile/` with the same Worker name and configuration. The app checks for updates when you return and offers to reload. You can keep the Home Screen icon. For local verification and a dry run, see the [release checklist](../docs/RELEASING.md).

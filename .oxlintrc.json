@@ -1,0 +1,35 @@
+{
+  "ignorePatterns": [
+    "dist/**",
+    "mobile/dist/**",
+    "mobile/public/**",
+    "mobile/generated/**",
+    "mobile/.astro/**",
+    "mobile/.wrangler/**",
+    "releases/**",
+    "node_modules/**",
+    "mobile/node_modules/**"
+  ],
+  "rules": {
+    "no-empty": ["error", { "allowEmptyCatch": true }],
+    "@typescript-eslint/no-explicit-any": "off"
+  },
+  "overrides": [
+    {
+      "files": ["mobile/sw.js"],
+      "globals": {
+        "accessScript": "readonly"
+      }
+    },
+    {
+      "files": [
+        "mobile/src/word-effects/art/**/*.js",
+        "mobile/src/word-effects/themes/**/*.js",
+        "mobile/src/word-effects/variants/**/*.js"
+      ],
+      "rules": {
+        "no-unused-vars": "off"
+      }
+    }
+  ]
+}
